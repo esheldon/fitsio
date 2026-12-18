@@ -20,7 +20,7 @@ env:
     -ffp-contract=off
     -std=c17
     -Wno-implicit-function-declaration
-    -Wnoint-conversion
+    -Wno-int-conversion
   LATEST_CFITSIO_VER: "-4.6.4"
 
 defaults:
