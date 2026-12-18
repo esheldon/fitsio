@@ -75,7 +75,7 @@ jobs:
 
   linux-musl:
     name: linux-musl
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: free disk space
         uses: endersonmenezes/free-disk-space@v4
