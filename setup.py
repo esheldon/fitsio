@@ -513,7 +513,6 @@ class build_ext_subclass(build_ext):
                 "-fPIC",
                 "-fvisibility=hidden",
                 "-ffp-contract=off",
-
             ]
         )
 
