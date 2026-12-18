@@ -18,7 +18,7 @@ env:
     -fsanitize=alignment
     -fno-sanitize-recover=alignment
     -ffp-contract=off
-    -std=c17
+    -std=c99
     -Wno-implicit-function-declaration
     -Wno-int-conversion
   LATEST_CFITSIO_VER: "-4.6.4"
