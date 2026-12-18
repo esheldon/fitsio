@@ -515,6 +515,7 @@ class build_ext_subclass(build_ext):
                 "-ffp-contract=off",
                 "-std=c17",
                 "-Wno-implicit-function-declaration",
+                "-Wnoint-conversion",
             ]
         )
 

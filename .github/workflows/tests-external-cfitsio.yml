@@ -14,7 +14,13 @@ env:
   # The -ffp-contract=off flag ensures we do not use FMA instructions on
   # ARM systems so that lossy floating point compression is reproducible.
   # we need -std=c17 since nullptr is a reserved word in newer C standards
-  TEST_CFLAGS: "-fsanitize=alignment -fno-sanitize-recover=alignment -ffp-contract=off -std=c17 -Wno-implicit-function-declaration"
+  TEST_CFLAGS: >-
+    -fsanitize=alignment
+    -fno-sanitize-recover=alignment
+    -ffp-contract=off
+    -std=c17
+    -Wno-implicit-function-declaration
+    -Wnoint-conversion
   LATEST_CFITSIO_VER: "-4.6.4"
 
 defaults:
