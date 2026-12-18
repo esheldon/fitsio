@@ -513,7 +513,7 @@ class build_ext_subclass(build_ext):
                 "-fPIC",
                 "-fvisibility=hidden",
                 "-ffp-contract=off",
-                "-std=c17",
+                "-std=gnu17",
                 "-Wno-implicit-function-declaration",
                 "-Wno-int-conversion",
             ]
