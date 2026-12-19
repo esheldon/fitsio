@@ -506,8 +506,6 @@ class build_ext_subclass(build_ext):
         # static library with the symbols hidden
         # the -ffp-contract=off flag ensures we do not use FMA instructions on
         # ARM systems so that lossy floating point compression is reproducible
-        # we need -std=c17 since nullptr is a reserved word in newer C
-        # standards for newer compilers
         our_cflags = " ".join(
             [
                 "-fPIC",
