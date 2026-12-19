@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-cfitsio_ver="4.6.4"
+cfitsio_ver="4.7.0"
 cfitsio_dir=cfitsio-${cfitsio_ver}
 
 rm -rf ${cfitsio_dir}

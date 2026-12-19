@@ -122,7 +122,7 @@ def _copy_update(dir1, dir2):
 
 
 class build_ext_subclass(build_ext):
-    cfitsio_version = '4.6.4'
+    cfitsio_version = '4.7.0'
     cfitsio_dir = 'cfitsio-%s' % cfitsio_version
 
     def finalize_options(self):

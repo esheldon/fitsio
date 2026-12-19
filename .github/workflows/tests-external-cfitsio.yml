@@ -21,7 +21,7 @@ env:
     -std=gnu17
     -Wno-implicit-function-declaration
     -Wno-int-conversion
-  LATEST_CFITSIO_VER: "-4.6.4"
+  LATEST_CFITSIO_VER: "-4.7.0"
 
 defaults:
   run:

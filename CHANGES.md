@@ -1,5 +1,11 @@
 # Changes
 
+## unreleased
+
+Changes
+
+- Updated the bundled cfitsio to version 4.7.0.
+
 ## 1.4.3
 
 New Features
