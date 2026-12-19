@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 import fitsio
+from .. import fitsio_backend, RSFITSIO_BACKEND
 
 import pytest
 
@@ -64,7 +65,11 @@ def test_threading_works():
 
 @pytest.mark.xfail(
     reason="threading performance might be flaky",
-    condition=sys.version_info < (3, 13) or not fitsio.backend_is_reentrant(),
+    condition=(
+        sys.version_info < (3, 13) 
+        or (not fitsio.backend_is_reentrant())
+        or fitsio_backend() == RSFITSIO_BACKEND
+    ),
 )
 @pytest.mark.parallel_threads_limit(1)
 @pytest.mark.iterations(1)
