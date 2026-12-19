@@ -66,7 +66,7 @@ def test_threading_works():
 @pytest.mark.xfail(
     reason="threading performance might be flaky",
     condition=(
-        sys.version_info < (3, 13) 
+        sys.version_info < (3, 13)
         or (not fitsio.backend_is_reentrant())
         or fitsio_backend() == RSFITSIO_BACKEND
     ),
