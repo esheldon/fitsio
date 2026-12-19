@@ -13,8 +13,15 @@ env:
   # accessed at the C level from an unaligned location.
   # The -ffp-contract=off flag ensures we do not use FMA instructions on
   # ARM systems so that lossy floating point compression is reproducible.
-  TEST_CFLAGS: "-fsanitize=alignment -fno-sanitize-recover=alignment -ffp-contract=off"
-  LATEST_CFITSIO_VER: "-4.6.4"
+  # we need -std=gnu17 since nullptr is a reserved word in newer C standards
+  TEST_CFLAGS: >-
+    -fsanitize=alignment
+    -fno-sanitize-recover=alignment
+    -ffp-contract=off
+    -std=gnu17
+    -Wno-implicit-function-declaration
+    -Wno-int-conversion
+  LATEST_CFITSIO_VER: "-4.7.0"
 
 defaults:
   run:
@@ -35,19 +42,19 @@ jobs:
           - macos-latest
         config:
           # 3.44 is the last version that did not support uint64
-          - { pyver: "3.10", npver: "1", cftsver: "3440", doslow: "--slow", ft: "", cf: ""}
+          - { pyver: "3.11", npver: "1", cftsver: "3440", doslow: "--slow", ft: "", cf: ""}
           # python 3 string writing fails on all 3.* builds
           # so test first 4.* release
-          - { pyver: "3.10", npver: "1", cftsver: "-4.0.0", doslow: "", ft: "", cf: ""}
+          - { pyver: "3.11", npver: "1", cftsver: "-4.0.0", doslow: "", ft: "", cf: ""}
           # 4.1.0 is the first version for which tests pass for uint64
-          - { pyver: "3.10", npver: "1", cftsver: "-4.1.0", doslow: "", ft: "", cf: ""}
+          - { pyver: "3.11", npver: "1", cftsver: "-4.1.0", doslow: "", ft: "", cf: ""}
           # 4.4.0 is first version for which tests pass for compressed
           # binary tables that exceed 2**32 bytes
-          - { pyver: "3.10", npver: "1", cftsver: "-4.4.0", doslow: "--slow", ft: "", cf: ""}
-          - { pyver: "3.10", npver: "1", cftsver: "latest", doslow: "--slow", ft: "", cf: ""}
-          - { pyver: "3.14", npver: "2", cftsver: "latest", doslow: "", ft: "python-gil", cf: "--enable-reentrant"}
-          - { pyver: "3.14", npver: "2", cftsver: "latest", doslow: "", ft: "python-freethreading", cf: ""}
-          - { pyver: "3.14", npver: "2", cftsver: "latest", doslow: "", ft: "python-freethreading", cf: "--enable-reentrant"}
+          - { pyver: "3.11", npver: "1", cftsver: "-4.4.0", doslow: "--slow", ft: "", cf: ""}
+          - { pyver: "3.11", npver: "1", cftsver: "latest", doslow: "--slow", ft: "", cf: ""}
+          - { pyver: "3.15", npver: "2", cftsver: "latest", doslow: "", ft: "python-gil", cf: "--enable-reentrant"}
+          - { pyver: "3.15", npver: "2", cftsver: "latest", doslow: "", ft: "python-freethreading", cf: ""}
+          - { pyver: "3.15", npver: "2", cftsver: "latest", doslow: "", ft: "python-freethreading", cf: "--enable-reentrant"}
 
     runs-on: ${{ matrix.os }}
     env:
@@ -85,7 +92,7 @@ jobs:
 
       - name: set parallel testing flags
         run: |
-          if [[ "${{ matrix.config.pyver }}" == "3.14" ]]; then
+          if [[ "${{ matrix.config.pyver }}" == "3.15" ]]; then
             echo "PRP_FLAGS=--parallel-threads 4 --iterations 4 --ignore-gil-enabled" >> ${GITHUB_ENV}
           fi
 

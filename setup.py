@@ -122,7 +122,7 @@ def _copy_update(dir1, dir2):
 
 
 class build_ext_subclass(build_ext):
-    cfitsio_version = '4.6.4'
+    cfitsio_version = '4.7.0'
     cfitsio_dir = 'cfitsio-%s' % cfitsio_version
 
     def finalize_options(self):
@@ -506,7 +506,13 @@ class build_ext_subclass(build_ext):
         # static library with the symbols hidden
         # the -ffp-contract=off flag ensures we do not use FMA instructions on
         # ARM systems so that lossy floating point compression is reproducible
-        our_cflags = "-fPIC -fvisibility=hidden -ffp-contract=off"
+        our_cflags = " ".join(
+            [
+                "-fPIC",
+                "-fvisibility=hidden",
+                "-ffp-contract=off",
+            ]
+        )
 
         if "FITSIO_BZIP2_DIR" in os.environ:
             if not os.environ["FITSIO_BZIP2_DIR"]:
