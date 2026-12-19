@@ -11,7 +11,7 @@ on:
         type: string
       cibw_skip:
         description: 'Python versions to skip when building wheels.'
-        default: 'cp36* cp37* pp* cp38* cp39*'
+        default: 'cp36* cp37* pp* cp38* cp39* cp310*'
         required: false
         type: string
   pull_request: null
@@ -25,7 +25,7 @@ concurrency:
 
 env:
   PYVER: '3.11'
-  CIBW_SKIP_VAL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.cibw_skip || 'cp36* cp37* pp* cp38* cp39*' }}
+  CIBW_SKIP_VAL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.cibw_skip || 'cp36* cp37* pp* cp38* cp39* cp310*' }}
 
 jobs:
   linux-manylinux:
@@ -75,7 +75,7 @@ jobs:
 
   linux-musl:
     name: linux-musl
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: free disk space
         uses: endersonmenezes/free-disk-space@v4

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pyver: ["3.10", "3.14"]
+        pyver: ["3.11", "3.15"]
 
     runs-on: windows-latest
 

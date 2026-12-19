@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39  #v3.2.1
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39  # v3.2.1
         with:
           environment-name: fitsio-dev
           condarc: |

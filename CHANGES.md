@@ -9,6 +9,7 @@ Changes
 - Renamed `cfitsio_*` functions to `backend_*` functions for clarity.
 - Added constant `CFITSIO_BACKEND` and `RSFITSIO_BACKEND` which are
   the return values of `fitsio_backend`.
+- Updated the bundled cfitsio to version 4.7.0.
 
 ## 1.4.3
 
