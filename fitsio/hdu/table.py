@@ -772,9 +772,9 @@ class TableHDU(HDUBase):
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
         preserve_singleton_dims: bool, optional
-            Read numerical columns with TDIM='(1)' as length-one arrays. If
-            None, use the preserve_singleton_dims setting from the FITS
-            constructor.
+            Preserve the dimensions of length-one vector columns when
+            reading. If None, use the preserve_singleton_dims setting from
+            the FITS constructor.
         """
 
         if keys:
@@ -968,9 +968,9 @@ class TableHDU(HDUBase):
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
         preserve_singleton_dims: bool, optional
-            Read numerical columns with TDIM='(1)' as length-one arrays. If
-            None, use the preserve_singleton_dims setting from the FITS
-            constructor.
+            Preserve the dimensions of length-one vector columns when
+            reading. If None, use the preserve_singleton_dims setting from
+            the FITS constructor.
         """
 
         if keys:
@@ -1028,9 +1028,9 @@ class TableHDU(HDUBase):
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
         preserve_singleton_dims: bool, optional
-            Read numerical columns with TDIM='(1)' as length-one arrays. If
-            None, use the preserve_singleton_dims setting from the FITS
-            constructor.
+            Preserve the dimensions of length-one vector columns when
+            reading. If None, use the preserve_singleton_dims setting from
+            the FITS constructor.
         """
         if keys:
             import warnings
@@ -1158,9 +1158,9 @@ class TableHDU(HDUBase):
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
         preserve_singleton_dims: bool, optional
-            Read numerical columns with TDIM='(1)' as length-one arrays. If
-            None, use the preserve_singleton_dims setting from the FITS
-            constructor.
+            Preserve the dimensions of length-one vector columns when
+            reading. If None, use the preserve_singleton_dims setting from
+            the FITS constructor.
         """
 
         if keys:
@@ -1304,9 +1304,9 @@ class TableHDU(HDUBase):
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
         preserve_singleton_dims: bool, optional
-            Read numerical columns with TDIM='(1)' as length-one arrays. If
-            None, use the preserve_singleton_dims setting from the FITS
-            constructor.
+            Preserve the dimensions of length-one vector columns when
+            reading. If None, use the preserve_singleton_dims setting from
+            the FITS constructor.
         """
 
         if keys:
@@ -1611,19 +1611,31 @@ class TableHDU(HDUBase):
                 name,
                 is_string=is_string,
             )
-            if not is_string and info.get('tdim_explicit', False):
+            # NumPy 1 used to collapse length-one string vectors too.
+            legacy_string = (
+                is_string
+                and shape == (1,)
+                and np.lib.NumpyVersion(np.__version__) < '2.0.0'
+            )
+            if legacy_string or (
+                not is_string and info.get('tdim_explicit', False)
+            ):
                 if preserve_singleton_dims:
                     shape = (1,)
-                elif preserve_singleton_dims is None:
-                    warnings.warn(
-                        f"Length-one vector column '{name}' with TDIM='(1)' "
-                        "is being read as a scalar. In fitsio 2.0, its "
-                        "dimension will be preserved. Set "
-                        "preserve_singleton_dims=True to opt in now, or False "
-                        "to retain the current behavior with no warning.",
-                        FutureWarning,
-                        stacklevel=3,
-                    )
+                else:
+                    shape = None
+                    if preserve_singleton_dims is None:
+                        dim = '(' + ','.join(str(d) for d in tdim) + ')'
+                        warnings.warn(
+                            f"Length-one vector column '{name}' with "
+                            f"TDIM='{dim}' is being read as a scalar. In "
+                            "fitsio 2.0, its dimension will be preserved. "
+                            "Set preserve_singleton_dims=True to opt in "
+                            "now, or False to retain the current behavior "
+                            "with no warning.",
+                            FutureWarning,
+                            stacklevel=3,
+                        )
             if shape is not None:
                 descr = (name, npy_type, shape)
             else:
@@ -2724,9 +2736,9 @@ class TableColumnSubset(object):
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
         preserve_singleton_dims: bool, optional
-            Read numerical columns with TDIM='(1)' as length-one arrays. If
-            None, use the preserve_singleton_dims setting from the FITS
-            constructor.
+            Preserve the dimensions of length-one vector columns when
+            reading. If None, use the preserve_singleton_dims setting from
+            the FITS constructor.
         """
         if keys:
             import warnings

@@ -146,8 +146,8 @@ def read(
     verbose: bool, optional
         If True, print more info when doing various FITS operations.
     preserve_singleton_dims: bool, optional
-        Read numerical columns with TDIM='(1)' as length-one arrays rather
-        than scalars. The default is currently False, but will change to True
+        Preserve the dimensions of length-one vector columns when reading.
+        The default is currently False, but will change to True
         in fitsio 2.0. If omitted, and the behavior change makes a difference,
         a FutureWarning is emitted.
     """
@@ -596,7 +596,8 @@ class FITS(object):
         TDIM, and such columns are read back as length-one arrays, so the data
         round-trip correctly. If False, it uses the legacy fitsio write
         behavior and collapses length-one numerical vectors into scalars when
-        reading. If omitted both here and in the specific read or write
+        reading (also string vectors when using NumPy 1.x). If omitted both
+        here and in the specific read or write
         function, and the behavior change makes a difference, a FutureWarning
         is emitted. The default will change to True in fitsio 2.0.
 

@@ -207,7 +207,7 @@ def test_table_read_write_string_vec1(nvec, sdtype, preserve_singleton_dims):
                 data, preserve_singleton_dims=preserve_singleton_dims
             )
 
-            d = fits[1].read()
+            d = fits[1].read(preserve_singleton_dims=preserve_singleton_dims)
             np.testing.assert_array_equal(d['string'], expected)
 
         # see if our convenience functions are working
@@ -217,12 +217,18 @@ def test_table_read_write_string_vec1(nvec, sdtype, preserve_singleton_dims):
             extname="newext",
             preserve_singleton_dims=preserve_singleton_dims,
         )
-        d = read(fname, ext='newext')
+        d = read(
+            fname,
+            ext='newext',
+            preserve_singleton_dims=preserve_singleton_dims,
+        )
         np.testing.assert_array_equal(d['string'], expected)
 
         # now test read_column
         with FITS(fname) as fits:
-            d = fits[1].read_column('string')
+            d = fits[1].read_column(
+                'string', preserve_singleton_dims=preserve_singleton_dims
+            )
             np.testing.assert_array_equal(d, expected)
 
     future_warnings = [
@@ -254,7 +260,10 @@ def test_preserve_singleton_dims():
             ('keys', 'U5', (1,)),
         ],
     )
-    legacy = data['vector'][:, 0]
+    legacy_vec = data['vector'][:, 0]
+    legacy_keys = data['keys']
+    if np.lib.NumpyVersion(np.__version__) < '2.0.0':
+        legacy_keys = legacy_keys[:, 0]
     with tempfile.TemporaryDirectory() as tmpdir, warnings.catch_warnings():
         # No FutureWarning is emitted here.
         warnings.simplefilter('error', FutureWarning)
@@ -274,7 +283,7 @@ def test_preserve_singleton_dims():
             # legacy behavior.
             np.testing.assert_array_equal(
                 hdu.read_column('vector', preserve_singleton_dims=False),
-                legacy,
+                legacy_vec,
             )
 
             # Likewise for writing.
@@ -301,7 +310,9 @@ def test_preserve_singleton_dims():
             hdu.insert_column(
                 'legacy', data['vector'], preserve_singleton_dims=False
             )
-            np.testing.assert_array_equal(hdu.read_column('legacy'), legacy)
+            np.testing.assert_array_equal(
+                hdu.read_column('legacy'), legacy_vec
+            )
 
             # A scalar string column still accepts a length-one vector.
             hdu.write_column('string', data['keys'])
@@ -311,17 +322,21 @@ def test_preserve_singleton_dims():
 
         # The default behavior with no explicit opt-in uses the legacy
         # behavior and emits a FutureWarning when reading something with
-        # TDIM='(1)'.
-        with pytest.warns(FutureWarning, match='preserve_singleton_dims=True'):
+        # TDIM='(1)'. On NumPy 1.x, a string vector with TDIM='(width,1)'
+        # also emits a warning.
+        with pytest.warns(
+            FutureWarning, match='preserve_singleton_dims=True'
+        ) as caught:
             restored = read(fname, ext=1)
-        np.testing.assert_array_equal(restored['vector'], legacy)
+        assert len(caught) == (2 if legacy_keys.ndim == 1 else 1)
+        np.testing.assert_array_equal(restored['vector'], legacy_vec)
         np.testing.assert_array_equal(restored['scalar'], data['scalar'])
-        np.testing.assert_array_equal(restored['keys'], data['keys'])
+        np.testing.assert_array_equal(restored['keys'], legacy_keys)
 
         # Reading an unaffected column does not emit the warning.
         # Note: ext=2 is the one that was written above with
         # preserve_singleton_dims=False, so it doesn't have TDIM here.
-        np.testing.assert_array_equal(read(fname, ext=2)['vector'], legacy)
+        np.testing.assert_array_equal(read(fname, ext=2)['vector'], legacy_vec)
         with FITS(fname) as fits:
             np.testing.assert_array_equal(
                 fits[1].read_column('scalar'), data['scalar']
@@ -332,7 +347,9 @@ def test_preserve_singleton_dims():
         kw = {'preserve_singleton_dims': True}
         with FITS(fname, 'rw', preserve_singleton_dims=False) as fits:
             hdu = fits[1]
-            np.testing.assert_array_equal(hdu.read()['vector'], legacy)
+            restored = hdu.read()
+            np.testing.assert_array_equal(restored['vector'], legacy_vec)
+            np.testing.assert_array_equal(restored['keys'], legacy_keys)
             np.testing.assert_array_equal(
                 hdu.read_columns(['vector'], **kw), data[['vector']]
             )
@@ -352,7 +369,7 @@ def test_preserve_singleton_dims():
             assert 'TDIM4' not in fits[-1].read_header()
             fits[-1].insert_column('extra_keys', data['keys'], **kw)
             np.testing.assert_array_equal(
-                fits[-1].read_column('extra_keys'), data['keys']
+                fits[-1].read_column('extra_keys', **kw), data['keys']
             )
 
             data_dict = {'vector': data['vector'], 'keys': data['keys']}
