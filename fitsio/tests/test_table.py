@@ -141,18 +141,19 @@ def test_table_read_write_vec1(nvec):
 
 
 @pytest.mark.parametrize('nvec', [2, 1])
-def test_table_read_write_uvec1(nvec):
+@pytest.mark.parametrize('sdtype', ['S10', 'U10'])
+def test_table_read_write_string_vec1(nvec, sdtype):
     """
-    ensure the data for U string vec length 1 gets round-tripped, even though
-    the shape is not preserved.  Also test 2 for consistency
+    ensure string vectors of length 1 and 2 round-trip with their shape preserved
     """
 
-    dtype = [('string', 'U10', (nvec,))]
+    dtype = [('string', sdtype, (nvec,))]
     num = 10
     data = np.zeros(num, dtype=dtype)
     sravel = data['string'].ravel()
     sravel[:] = ['%-10s' % i for i in range(num * nvec)]
     assert data['string'].shape == (num, nvec)
+    expected = data['string'].astype('U')
 
     with tempfile.TemporaryDirectory() as tmpdir:
         fname = os.path.join(tmpdir, 'test.fits')
@@ -161,15 +162,7 @@ def test_table_read_write_uvec1(nvec):
             fits.write_table(data)
 
             d = fits[1].read()
-
-            if nvec == 1:
-                assert d['string'].shape == (num,)
-
-            compare_array(
-                data['string'].ravel(),
-                d['string'].ravel(),
-                "table single field read 'string'",
-            )
+            np.testing.assert_array_equal(d['string'], expected)
 
         # see if our convenience functions are working
         write(
@@ -178,26 +171,12 @@ def test_table_read_write_uvec1(nvec):
             extname="newext",
         )
         d = read(fname, ext='newext')
-
-        if nvec == 1:
-            assert d['string'].shape == (num,)
-        compare_array(
-            data['string'].ravel(),
-            d['string'].ravel(),
-            "table data2",
-        )
+        np.testing.assert_array_equal(d['string'], expected)
 
         # now test read_column
         with FITS(fname) as fits:
             d = fits[1].read_column('string')
-
-            if nvec == 1:
-                assert d.shape == (num,)
-            compare_array(
-                data['string'].ravel(),
-                d.ravel(),
-                "table single field read 'string'",
-            )
+            np.testing.assert_array_equal(d, expected)
 
 
 def test_table_column_index_scalar():

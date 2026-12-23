@@ -409,12 +409,7 @@ class TableHDU(HDUBase):
         """
         this_dt = data.dtype.descr[0]
 
-        if len(data.shape) > 2:
-            this_shape = data.shape[1:]
-        elif len(data.shape) == 2 and data.shape[1] > 1:
-            this_shape = data.shape[1:]
-        else:
-            this_shape = ()
+        this_shape = data.shape[1:]
 
         this_npy_type = this_dt[1][1:]
 
@@ -430,9 +425,9 @@ class TableHDU(HDUBase):
             col_tdim, col_name, is_string=(npy_type[0] == 'S')
         )
 
-        if col_shape is None:
-            if this_shape == ():
-                this_shape = None
+        if col_shape is None and this_shape in ((), (1,)):
+            # Scalar columns also accept a one-element array per row.
+            this_shape = None
 
         if col_shape is not None and not isinstance(col_shape, tuple):
             col_shape = (col_shape,)
@@ -2758,7 +2753,8 @@ def _tdim2shape(tdim, name, is_string=False):
         else:
             shape = list(reversed(tdim))
 
-        if len(shape) == 1:
+        # Older NumPy versions interpret a scalar shape of 1 as no array dimension.
+        if len(shape) == 1 and shape[0] != 1:
             shape = shape[0]
         else:
             shape = tuple(shape)
@@ -3033,14 +3029,9 @@ def _npy_string2fits(d, table_type='binary'):
             count = string_size * count
             form = '%dA' % count
 
-            if len(d[2]) == 1 and d[2][0] == 1:
-                # string vec length 1 are written as scalars
-                pass
-            else:
-                dim = list(reversed(d[2]))
-                # dim = d[2]
-                dim = [string_size_str] + [str(e) for e in dim]
-                dim = '(' + ','.join(dim) + ')'
+            dim = list(reversed(d[2]))
+            dim = [string_size_str] + [str(e) for e in dim]
+            dim = '(' + ','.join(dim) + ')'
         else:
             # this is a vector (1d array) column
             count = string_size * d[2]
