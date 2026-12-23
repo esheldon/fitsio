@@ -32,8 +32,7 @@ def test_repeated_header_card_value_and_comment(tmp_path, values, expected):
         "NAXIS   =                    0",
     ]
     cards += [
-        f"REPEAT  = {value:>20} / record {i}"
-        for i, value in enumerate(values)
+        f"REPEAT  = {value:>20} / record {i}" for i, value in enumerate(values)
     ]
     cards.append("END")
     path = tmp_path / "repeat.fits"
