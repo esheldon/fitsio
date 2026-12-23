@@ -75,6 +75,9 @@ class TableHDU(HDUBase):
         Default is 1.
     write_bitcols: bool, optional
         If True, write logicals a a bit column. Default is False.
+    preserve_singleton_dims: bool, optional
+        Default option for reading and writing length-one vector columns.
+        See docs on fitsio.FITS for details.
     """
 
     def __init__(
@@ -88,6 +91,7 @@ class TableHDU(HDUBase):
         case_sensitive=False,
         iter_row_buffer=1,
         write_bitcols=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         if keys:
@@ -112,6 +116,7 @@ class TableHDU(HDUBase):
         self.case_sensitive = case_sensitive
         self._iter_row_buffer = iter_row_buffer
         self.write_bitcols = write_bitcols
+        self.preserve_singleton_dims = preserve_singleton_dims
 
         if self._info['hdutype'] == ASCII_TBL:
             self._table_type_str = 'ascii'
@@ -519,9 +524,8 @@ class TableHDU(HDUBase):
             internal class setting. Default of None respects the inner
             class setting.
         preserve_singleton_dims: bool, optional
-            Write TDIM for length-one vector columns. The default is currently
-            False, but will change to True in fitsio 2.0. If omitted, and the
-            behavior change makes a difference, a FutureWarning is emitted.
+            Write TDIM for length-one vector columns. If None, use the
+            preserve_singleton_dims setting from the FITS constructor.
 
         Notes
         -----
@@ -540,6 +544,8 @@ class TableHDU(HDUBase):
 
         if write_bitcols is None:
             write_bitcols = self.write_bitcols
+        if preserve_singleton_dims is None:
+            preserve_singleton_dims = self.preserve_singleton_dims
 
         if name in self._info["colnames"]:
             raise ValueError("column '%s' already exists" % name)
@@ -723,6 +729,7 @@ class TableHDU(HDUBase):
         upper=False,
         lower=False,
         trim_strings=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -764,6 +771,10 @@ class TableHDU(HDUBase):
         trim_strings: bool, optional
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
+        preserve_singleton_dims: bool, optional
+            Read numerical columns with TDIM='(1)' as length-one arrays. If
+            None, use the preserve_singleton_dims setting from the FITS
+            constructor.
         """
 
         if keys:
@@ -784,6 +795,7 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
         elif rows is not None:
             # combinations of row and column subsets are covered by
@@ -794,6 +806,7 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
         else:
             data = self._read_all(
@@ -801,6 +814,7 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         return data
@@ -812,6 +826,7 @@ class TableHDU(HDUBase):
         lower=False,
         trim_strings=False,
         colnums=None,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -846,7 +861,9 @@ class TableHDU(HDUBase):
             )
 
         dtype, offsets, isvar = self.get_rec_dtype(
-            colnums=colnums, vstorage=vstorage
+            colnums=colnums,
+            vstorage=vstorage,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
 
         (w,) = np.where(isvar == True)  # noqa
@@ -880,6 +897,7 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
         else:
             firstrow = 1  # noqa - not used?
@@ -914,6 +932,7 @@ class TableHDU(HDUBase):
         upper=False,
         lower=False,
         trim_strings=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -948,6 +967,10 @@ class TableHDU(HDUBase):
         trim_strings: bool, optional
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
+        preserve_singleton_dims: bool, optional
+            Read numerical columns with TDIM='(1)' as length-one arrays. If
+            None, use the preserve_singleton_dims setting from the FITS
+            constructor.
         """
 
         if keys:
@@ -967,6 +990,7 @@ class TableHDU(HDUBase):
             upper=upper,
             lower=lower,
             trim_strings=trim_strings,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
         colname = res.dtype.names[0]
         data = res[colname]
@@ -981,6 +1005,7 @@ class TableHDU(HDUBase):
         upper=False,
         lower=False,
         trim_strings=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -1002,6 +1027,10 @@ class TableHDU(HDUBase):
         trim_strings: bool, optional
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
+        preserve_singleton_dims: bool, optional
+            Read numerical columns with TDIM='(1)' as length-one arrays. If
+            None, use the preserve_singleton_dims setting from the FITS
+            constructor.
         """
         if keys:
             import warnings
@@ -1015,7 +1044,9 @@ class TableHDU(HDUBase):
 
         if rows is None:
             # we actually want all rows!
-            return self._read_all()
+            return self._read_all(
+                preserve_singleton_dims=preserve_singleton_dims
+            )
 
         if self._info['hdutype'] == ASCII_TBL:
             return self.read(
@@ -1024,10 +1055,14 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         rows, sortind = self._extract_rows(rows)
-        dtype, offsets, isvar = self.get_rec_dtype(vstorage=vstorage)
+        dtype, offsets, isvar = self.get_rec_dtype(
+            vstorage=vstorage,
+            preserve_singleton_dims=preserve_singleton_dims,
+        )
 
         (w,) = np.where(isvar == True)  # noqa
         has_tbit = self._check_tbit()
@@ -1058,6 +1093,7 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
         else:
             array = np.zeros(rows.size, dtype=dtype)
@@ -1090,6 +1126,7 @@ class TableHDU(HDUBase):
         upper=False,
         lower=False,
         trim_strings=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -1120,6 +1157,10 @@ class TableHDU(HDUBase):
         trim_strings: bool, optional
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
+        preserve_singleton_dims: bool, optional
+            Read numerical columns with TDIM='(1)' as length-one arrays. If
+            None, use the preserve_singleton_dims setting from the FITS
+            constructor.
         """
 
         if keys:
@@ -1140,6 +1181,7 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         # if columns is None, returns all.  Guaranteed to be unique and sorted
@@ -1153,6 +1195,7 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         # if rows is None still returns None, and is correctly interpreted
@@ -1161,7 +1204,9 @@ class TableHDU(HDUBase):
 
         # this is the full dtype for all columns
         dtype, offsets, isvar = self.get_rec_dtype(
-            colnums=colnums, vstorage=vstorage
+            colnums=colnums,
+            vstorage=vstorage,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
 
         (w,) = np.where(isvar == True)  # noqa
@@ -1226,6 +1271,7 @@ class TableHDU(HDUBase):
         lower=False,
         upper=False,
         trim_strings=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -1257,6 +1303,10 @@ class TableHDU(HDUBase):
         trim_strings: bool, optional
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
+        preserve_singleton_dims: bool, optional
+            Read numerical columns with TDIM='(1)' as length-one arrays. If
+            None, use the preserve_singleton_dims setting from the FITS
+            constructor.
         """
 
         if keys:
@@ -1288,7 +1338,10 @@ class TableHDU(HDUBase):
                 "slice must specify a sub-range of [%d,%d]" % (0, maxrow)
             )
 
-        dtype, offsets, isvar = self.get_rec_dtype(vstorage=vstorage)
+        dtype, offsets, isvar = self.get_rec_dtype(
+            vstorage=vstorage,
+            preserve_singleton_dims=preserve_singleton_dims,
+        )
 
         (w,) = np.where(isvar == True)  # noqa
         has_tbit = self._check_tbit()
@@ -1316,11 +1369,15 @@ class TableHDU(HDUBase):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
         else:
             if step != 1:
                 rows = np.arange(firstrow, lastrow, step, dtype='i8')
-                array = self.read(rows=rows)
+                array = self.read(
+                    rows=rows,
+                    preserve_singleton_dims=preserve_singleton_dims,
+                )
             else:
                 # no +1 because lastrow is non-inclusive
                 nrows = lastrow - firstrow
@@ -1353,7 +1410,9 @@ class TableHDU(HDUBase):
 
         return array
 
-    def get_rec_dtype(self, colnums=None, vstorage=None, **keys):
+    def get_rec_dtype(
+        self, colnums=None, vstorage=None, preserve_singleton_dims=None, **keys
+    ):
         """
         Get the dtype for the specified columns
 
@@ -1362,6 +1421,8 @@ class TableHDU(HDUBase):
         colnums: integer array, optional
             The column numbers, 0 offset
         vstorage: string, optional
+            See docs in read_columns
+        preserve_singleton_dims: bool, optional
             See docs in read_columns
         """
         if keys:
@@ -1385,7 +1446,9 @@ class TableHDU(HDUBase):
         descr = []
         isvararray = np.zeros(len(colnums), dtype=bool)
         for i, colnum in enumerate(colnums):
-            dt, isvar = self.get_rec_column_descr(colnum, _vstorage)
+            dt, isvar = self.get_rec_column_descr(
+                colnum, _vstorage, preserve_singleton_dims
+            )
             descr.append(dt)
             isvararray[i] = isvar
         dtype = np.dtype(descr)
@@ -1483,7 +1546,9 @@ class TableHDU(HDUBase):
             shape = nrows
         return npy_type, shape
 
-    def get_rec_column_descr(self, colnum, vstorage):
+    def get_rec_column_descr(
+        self, colnum, vstorage, preserve_singleton_dims=None
+    ):
         """
         Get a descriptor entry for the specified column.
 
@@ -1493,19 +1558,24 @@ class TableHDU(HDUBase):
             The column number, 0 offset
         vstorage: string
             See docs in read_columns
+        preserve_singleton_dims: bool, optional
+            See docs in read_columns
         """
         npy_type, isvar, istbit = self._get_tbl_numpy_dtype(colnum)
-        name = self._info['colinfo'][colnum]['name']
+        info = self._info['colinfo'][colnum]
+        name = info['name']
+        if preserve_singleton_dims is None:
+            preserve_singleton_dims = self.preserve_singleton_dims
 
         if isvar:
             if vstorage == 'object':
                 descr = (name, 'O')
             else:
-                tform = self._info['colinfo'][colnum]['tform']
+                tform = info['tform']
                 max_size = _extract_vararray_max(tform)
 
                 if max_size <= 0:
-                    name = self._info['colinfo'][colnum]['name']
+                    name = info['name']
                     mess = 'Will read as an object field'
                     if max_size < 0:
                         mess = "Column '%s': No maximum size: '%s'. %s"
@@ -1517,7 +1587,9 @@ class TableHDU(HDUBase):
                         warnings.warn(mess, FITSRuntimeWarning)
 
                     # we are forced to read this as an object array
-                    return self.get_rec_column_descr(colnum, 'object')
+                    return self.get_rec_column_descr(
+                        colnum, 'object', preserve_singleton_dims
+                    )
 
                 if npy_type[0] == 'S':
                     # variable length string columns cannot
@@ -1532,12 +1604,26 @@ class TableHDU(HDUBase):
                 else:
                     descr = (name, npy_type, max_size)
         else:
-            tdim = self._info['colinfo'][colnum]['tdim']
+            tdim = info['tdim']
+            is_string = npy_type[0] in ('S', 'U')
             shape = _tdim2shape(
                 tdim,
                 name,
-                is_string=(npy_type[0] == 'S' or npy_type[0] == 'U'),
+                is_string=is_string,
             )
+            if not is_string and info.get('tdim_explicit', False):
+                if preserve_singleton_dims:
+                    shape = (1,)
+                elif preserve_singleton_dims is None:
+                    warnings.warn(
+                        f"Length-one vector column '{name}' with TDIM='(1)' "
+                        "is being read as a scalar. In fitsio 2.0, its "
+                        "dimension will be preserved. Set "
+                        "preserve_singleton_dims=True to opt in now, or False "
+                        "to retain the current behavior with no warning.",
+                        FutureWarning,
+                        stacklevel=3,
+                    )
             if shape is not None:
                 descr = (name, npy_type, shape)
             else:
@@ -2219,6 +2305,7 @@ class AsciiTableHDU(TableHDU):
         upper=False,
         lower=False,
         trim_strings=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -2249,6 +2336,8 @@ class AsciiTableHDU(TableHDU):
         trim_strings: bool, optional
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
+        preserve_singleton_dims: bool, optional
+            Has no effect for ASCII tables.
         """
         if keys:
             import warnings
@@ -2271,6 +2360,7 @@ class AsciiTableHDU(TableHDU):
                 upper=upper,
                 lower=lower,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         rows, sortind = self._extract_rows(rows)
@@ -2285,7 +2375,9 @@ class AsciiTableHDU(TableHDU):
 
         # this is the full dtype for all columns
         dtype, offsets, isvar = self.get_rec_dtype(
-            colnums=colnums, vstorage=vstorage
+            colnums=colnums,
+            vstorage=vstorage,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
         array = np.zeros(nrows, dtype=dtype)
 
@@ -2604,6 +2696,7 @@ class TableColumnSubset(object):
         lower=False,
         upper=False,
         trim_strings=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -2630,6 +2723,10 @@ class TableColumnSubset(object):
         trim_strings: bool, optional
             If True, trim trailing spaces from strings. Will over-ride the
             trim_strings= keyword from constructor.
+        preserve_singleton_dims: bool, optional
+            Read numerical columns with TDIM='(1)' as length-one arrays. If
+            None, use the preserve_singleton_dims setting from the FITS
+            constructor.
         """
         if keys:
             import warnings
@@ -2649,6 +2746,7 @@ class TableColumnSubset(object):
                 lower=lower,
                 upper=upper,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
         else:
             if columns is None:
@@ -2662,6 +2760,7 @@ class TableColumnSubset(object):
                 lower=lower,
                 upper=upper,
                 trim_strings=trim_strings,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         return data

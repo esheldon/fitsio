@@ -125,13 +125,9 @@ def test_table_read_write_vec1(nvec, preserve_singleton_dims):
             else:
                 assert 'TDIM1' not in header
 
-            # MJ: The numerical read path currently collapses length-one
-            # vectors rather than respecting the TDIM1 entry. IMO, this is a
-            # bug, but it is separate from the preserve_singleton_dims change
-            # for writing.
-            d = fits[1].read()
+            d = fits[1].read(preserve_singleton_dims=preserve_singleton_dims)
             if nvec == 1:
-                assert d['x'].shape == (num,)
+                assert d['x'].shape == ((num, 1) if preserve else (num,))
             compare_array(
                 data['x'].ravel(),
                 d['x'].ravel(),
@@ -145,20 +141,27 @@ def test_table_read_write_vec1(nvec, preserve_singleton_dims):
             extname="newext",
             preserve_singleton_dims=preserve_singleton_dims,
         )
-        d, header = read(fname, ext='newext', header=True)
+        d, header = read(
+            fname,
+            ext='newext',
+            header=True,
+            preserve_singleton_dims=preserve_singleton_dims,
+        )
         if preserve:
             assert header['TDIM1'] == '(1)'
         else:
             assert 'TDIM1' not in header
         if nvec == 1:
-            assert d['x'].shape == (num,)
+            assert d['x'].shape == ((num, 1) if preserve else (num,))
         compare_array(data['x'].ravel(), d['x'].ravel(), "table data2")
 
         # now test read_column
         with FITS(fname) as fits:
-            d = fits[1].read_column('x')
+            d = fits[1].read_column(
+                'x', preserve_singleton_dims=preserve_singleton_dims
+            )
             if nvec == 1:
-                assert d.shape == (num,)
+                assert d.shape == ((num, 1) if preserve else (num,))
             compare_array(
                 data['x'].ravel(), d.ravel(), "table single field read 'x'"
             )
@@ -233,41 +236,129 @@ def test_table_read_write_string_vec1(nvec, sdtype, preserve_singleton_dims):
         assert not future_warnings
 
 
-def test_string_vec1_column_creation():
+def test_preserve_singleton_dims():
     """
-    Check various ways to create and write a column with a length-1 array
-    of strings.
+    Test writing and reading length-one numerical and string arrays with
+    preserve_singleton_dims, including constructor defaults and overrides.
     """
-    data = np.array([(['color'],), (['shape'],)], dtype=[('keys', 'S5', (1,))])
-    expected = data['keys'].astype('U')
+    data = np.array(
+        [
+            (1, [2], 'first', ['color']),
+            (3, [4], 'empty', ['shape']),
+            (5, [6], 'third', ['other']),
+        ],
+        dtype=[
+            ('scalar', 'i4'),
+            ('vector', 'i4', (1,)),
+            ('string', 'U5'),
+            ('keys', 'U5', (1,)),
+        ],
+    )
+    legacy = data['vector'][:, 0]
     with tempfile.TemporaryDirectory() as tmpdir, warnings.catch_warnings():
         # No FutureWarning is emitted here.
         warnings.simplefilter('error', FutureWarning)
         fname = os.path.join(tmpdir, 'test.fits')
-        with FITS(fname, 'rw') as fits:
-            # Creating a table from a dtype preserves the shape.
-            fits.create_table_hdu(
-                dtype=data.dtype, preserve_singleton_dims=True
-            )
-            fits[-1].write(data)
-            np.testing.assert_array_equal(fits[-1].read()['keys'], expected)
 
-            # Writing a table from a dictionary also preserves the shape.
-            fits.write({'keys': data['keys']}, preserve_singleton_dims=True)
-            np.testing.assert_array_equal(fits[-1].read()['keys'], expected)
+        # Setting preserve_singleton_dims=True in the constructor applies to
+        # writing and reading, unless overridden by a given function.
+        with FITS(fname, 'rw', preserve_singleton_dims=True) as fits:
+            fits.write_table(data)
+            hdu = fits[1]
+            restored = hdu.read()
+            np.testing.assert_array_equal(restored, data)
+            np.testing.assert_array_equal(hdu['vector'][:], data['vector'])
+            np.testing.assert_array_equal(next(iter(hdu)), data[0])
 
-            # Inserting a new column preserves the shape when requested.
-            fits.write_table(np.zeros(2, dtype=[('scalar', 'S5')]))
-            fits[-1].insert_column(
-                'keys', data['keys'], preserve_singleton_dims=True
-            )
-            np.testing.assert_array_equal(fits[-1].read()['keys'], expected)
-
-            # Writing to a scalar column still accepts a length-one vector.
-            fits[-1].write_column('scalar', data['keys'])
+            # Explicitly setting False in the read command reverts to the
+            # legacy behavior.
             np.testing.assert_array_equal(
-                fits[-1].read()['scalar'], expected[:, 0]
+                hdu.read_column('vector', preserve_singleton_dims=False),
+                legacy,
             )
+
+            # Likewise for writing.
+            # This creates ext=2 without the TDIM for columns 2,4.
+            # We'll use this again below.
+            fits.write_table(data, preserve_singleton_dims=False)
+            assert 'TDIM2' not in fits[2].read_header()
+            assert 'TDIM4' not in fits[2].read_header()
+
+            # Creating an empty table from the dtype preserves the shape.
+            fits.create_table_hdu(dtype=data.dtype)
+            hdu = fits[-1]
+            hdu.write(data)
+            restored = hdu.read()
+            np.testing.assert_array_equal(restored, data)
+
+            # Inserting a column also inherits the setting.
+            hdu.insert_column('extra', data['vector'])
+            np.testing.assert_array_equal(
+                hdu.read_column('extra'), data['vector']
+            )
+
+            # ... unless explicitly overridden.
+            hdu.insert_column(
+                'legacy', data['vector'], preserve_singleton_dims=False
+            )
+            np.testing.assert_array_equal(hdu.read_column('legacy'), legacy)
+
+            # A scalar string column still accepts a length-one vector.
+            hdu.write_column('string', data['keys'])
+            np.testing.assert_array_equal(
+                hdu.read_column('string'), data['keys'][:, 0]
+            )
+
+        # The default behavior with no explicit opt-in uses the legacy
+        # behavior and emits a FutureWarning when reading something with
+        # TDIM='(1)'.
+        with pytest.warns(FutureWarning, match='preserve_singleton_dims=True'):
+            restored = read(fname, ext=1)
+        np.testing.assert_array_equal(restored['vector'], legacy)
+        np.testing.assert_array_equal(restored['scalar'], data['scalar'])
+        np.testing.assert_array_equal(restored['keys'], data['keys'])
+
+        # Reading an unaffected column does not emit the warning.
+        # Note: ext=2 is the one that was written above with
+        # preserve_singleton_dims=False, so it doesn't have TDIM here.
+        np.testing.assert_array_equal(read(fname, ext=2)['vector'], legacy)
+        with FITS(fname) as fits:
+            np.testing.assert_array_equal(
+                fits[1].read_column('scalar'), data['scalar']
+            )
+
+        # Check other individual read/write functions that can overwrite
+        # the preserve setting from the constructor.
+        kw = {'preserve_singleton_dims': True}
+        with FITS(fname, 'rw', preserve_singleton_dims=False) as fits:
+            hdu = fits[1]
+            np.testing.assert_array_equal(hdu.read()['vector'], legacy)
+            np.testing.assert_array_equal(
+                hdu.read_columns(['vector'], **kw), data[['vector']]
+            )
+            np.testing.assert_array_equal(hdu.read_slice(0, 3, **kw), data)
+            np.testing.assert_array_equal(
+                hdu['vector'].read(**kw), data['vector']
+            )
+            np.testing.assert_array_equal(
+                hdu.read_rows([0, 2], **kw), data[::2]
+            )
+            np.testing.assert_array_equal(
+                hdu.read_slice(0, 3, step=2, **kw), data[::2]
+            )
+
+            fits.write_table(data)
+            assert 'TDIM2' not in fits[-1].read_header()
+            assert 'TDIM4' not in fits[-1].read_header()
+            fits[-1].insert_column('extra_keys', data['keys'], **kw)
+            np.testing.assert_array_equal(
+                fits[-1].read_column('extra_keys'), data['keys']
+            )
+
+            data_dict = {'vector': data['vector'], 'keys': data['keys']}
+            fits.write(data_dict, **kw)
+            restored = fits[-1].read(**kw)
+            np.testing.assert_array_equal(restored, data[['vector', 'keys']])
 
 
 def test_table_column_index_scalar():

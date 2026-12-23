@@ -90,6 +90,7 @@ def read(
     vstorage='fixed',
     verbose=False,
     trim_strings=False,
+    preserve_singleton_dims=None,
     **keys,
 ):
     """
@@ -144,6 +145,11 @@ def read(
         trim_strings= keyword from constructor.
     verbose: bool, optional
         If True, print more info when doing various FITS operations.
+    preserve_singleton_dims: bool, optional
+        Read numerical columns with TDIM='(1)' as length-one arrays rather
+        than scalars. The default is currently False, but will change to True
+        in fitsio 2.0. If omitted, and the behavior change makes a difference,
+        a FutureWarning is emitted.
     """
 
     if keys:
@@ -163,6 +169,7 @@ def read(
         'case_sensitive': case_sensitive,
         'verbose': verbose,
         'trim_strings': trim_strings,
+        'preserve_singleton_dims': preserve_singleton_dims,
     }
 
     read_kwargs = {}
@@ -583,6 +590,15 @@ class FITS(object):
         empty HDUs in the zero extension.
     verbose: bool, optional
         If True, print more info when doing various FITS operations.
+    preserve_singleton_dims: bool, optional
+        Set the default behavior for reading and writing length-one vector
+        columns. If True, length-one vectors are written with the correct
+        TDIM, and such columns are read back as length-one arrays, so the data
+        round-trip correctly. If False, it uses the legacy fitsio write
+        behavior and collapses length-one numerical vectors into scalars when
+        reading. If omitted both here and in the specific read or write
+        function, and the behavior change makes a difference, a FutureWarning
+        is emitted. The default will change to True in fitsio 2.0.
 
     See the docs at https://github.com/esheldon/fitsio
     """
@@ -601,6 +617,7 @@ class FITS(object):
         ignore_empty=False,
         verbose=False,
         clobber=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         if keys:
@@ -620,6 +637,7 @@ class FITS(object):
         self.case_sensitive = case_sensitive
         self.iter_row_buffer = iter_row_buffer
         self.write_bitcols = write_bitcols
+        self.preserve_singleton_dims = preserve_singleton_dims
         filename = extract_filename(filename)
         self._filename = filename
 
@@ -823,9 +841,8 @@ class FITS(object):
         write_bitcols: bool, optional
             Write boolean arrays in the FITS bitcols format, default False
         preserve_singleton_dims: bool, optional
-            Write TDIM for length-one vector columns. The default is currently
-            False, but will change to True in fitsio 2.0. If omitted, and the
-            behavior change makes a difference, a FutureWarning is emitted.
+            Write TDIM for length-one vector columns. If None, use the
+            preserve_singleton_dims setting from the FITS constructor.
         names: list, optional
             If data is a list of arrays, you must send `names` as a list
             of names or column numbers.
@@ -1252,9 +1269,8 @@ class FITS(object):
         write_bitcols: boolean, optional
             Write boolean arrays in the FITS bitcols format, default False
         preserve_singleton_dims: bool, optional
-            Write TDIM for length-one vector columns. The default is currently
-            False, but will change to True in fitsio 2.0. If omitted, and the
-            behavior change makes a difference, a FutureWarning is emitted.
+            Write TDIM for length-one vector columns. If None, use the
+            preserve_singleton_dims setting from the FITS constructor.
 
         restrictions
         ------------
@@ -1371,9 +1387,8 @@ class FITS(object):
         write_bitcols: bool, optional
             Write boolean arrays in the FITS bitcols format, default False
         preserve_singleton_dims: bool, optional
-            Write TDIM for length-one vector columns. The default is currently
-            False, but will change to True in fitsio 2.0. If omitted, and the
-            behavior change makes a difference, a FutureWarning is emitted.
+            Write TDIM for length-one vector columns. If None, use the
+            preserve_singleton_dims setting from the FITS constructor.
 
         header: FITSHDR, list, dict, optional
             This is only used to determine how many slots to reserve for
@@ -1387,6 +1402,8 @@ class FITS(object):
 
         # record this for the TableHDU object
         write_bitcols = self.write_bitcols or write_bitcols
+        if preserve_singleton_dims is None:
+            preserve_singleton_dims = self.preserve_singleton_dims
 
         # can leave as turn
         table_type_int = _extract_table_type(table_type)
@@ -1543,6 +1560,7 @@ class FITS(object):
                 case_sensitive=self.case_sensitive,
                 iter_row_buffer=self.iter_row_buffer,
                 write_bitcols=self.write_bitcols,
+                preserve_singleton_dims=self.preserve_singleton_dims,
             )
         elif hdu_type == ASCII_TBL:
             hdu = AsciiTableHDU(
@@ -1555,6 +1573,7 @@ class FITS(object):
                 case_sensitive=self.case_sensitive,
                 iter_row_buffer=self.iter_row_buffer,
                 write_bitcols=self.write_bitcols,
+                preserve_singleton_dims=self.preserve_singleton_dims,
             )
         else:
             mess = "extension %s is of unknown type %s this is probably a bug"
