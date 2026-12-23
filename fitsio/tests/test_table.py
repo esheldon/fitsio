@@ -2,6 +2,7 @@ import pytest
 import numpy as np
 import os
 import tempfile
+import warnings
 from .checks import (
     compare_names,
     compare_array,
@@ -93,26 +94,40 @@ def test_table_read_write():
 
 
 @pytest.mark.parametrize('nvec', [2, 1])
-def test_table_read_write_vec1(nvec):
+@pytest.mark.parametrize('preserve_singleton_dims', [None, False, True])
+def test_table_read_write_vec1(nvec, preserve_singleton_dims):
     """
-    ensure the data for vec length 1 gets round-tripped, even though
-    the shape is not preserved
+    Check the legacy and shape-preserving writes for numerical vectors.
     """
     dtype = [('x', 'f4', (nvec,))]
     num = 10
     data = np.zeros(num, dtype=dtype)
     data['x'] = np.arange(num * nvec).reshape(num, nvec)
     assert data['x'].shape == (num, nvec)
+    preserve = nvec == 1 and preserve_singleton_dims
 
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        tempfile.TemporaryDirectory() as tmpdir,
+        warnings.catch_warnings(record=True) as caught,
+    ):
+        warnings.simplefilter('always', FutureWarning)
         fname = os.path.join(tmpdir, 'test.fits')
 
         with FITS(fname, 'rw') as fits:
-            fits.write_table(data)
+            fits.write_table(
+                data, preserve_singleton_dims=preserve_singleton_dims
+            )
 
-            d = fits[1].read()
+            # Numerical singleton dimensions are preserved in the FITS header.
+            header = fits[1].read_header()
+            if preserve:
+                assert header['TDIM1'] == '(1)'
+            else:
+                assert 'TDIM1' not in header
+
+            d = fits[1].read(preserve_singleton_dims=preserve_singleton_dims)
             if nvec == 1:
-                assert d['x'].shape == (num,)
+                assert d['x'].shape == ((num, 1) if preserve else (num,))
             compare_array(
                 data['x'].ravel(),
                 d['x'].ravel(),
@@ -124,80 +139,243 @@ def test_table_read_write_vec1(nvec):
             fname,
             data,
             extname="newext",
+            preserve_singleton_dims=preserve_singleton_dims,
         )
-        d = read(fname, ext='newext')
+        d, header = read(
+            fname,
+            ext='newext',
+            header=True,
+            preserve_singleton_dims=preserve_singleton_dims,
+        )
+        if preserve:
+            assert header['TDIM1'] == '(1)'
+        else:
+            assert 'TDIM1' not in header
         if nvec == 1:
-            assert d['x'].shape == (num,)
+            assert d['x'].shape == ((num, 1) if preserve else (num,))
         compare_array(data['x'].ravel(), d['x'].ravel(), "table data2")
 
         # now test read_column
         with FITS(fname) as fits:
-            d = fits[1].read_column('x')
+            d = fits[1].read_column(
+                'x', preserve_singleton_dims=preserve_singleton_dims
+            )
             if nvec == 1:
-                assert d.shape == (num,)
+                assert d.shape == ((num, 1) if preserve else (num,))
             compare_array(
                 data['x'].ravel(), d.ravel(), "table single field read 'x'"
             )
 
+    future_warnings = [
+        w for w in caught if issubclass(w.category, FutureWarning)
+    ]
+    if nvec == 1 and preserve_singleton_dims is None:
+        assert len(future_warnings) == 2
+        for warning in future_warnings:
+            assert 'preserve_singleton_dims=True' in str(warning.message)
+    else:
+        assert not future_warnings
+
 
 @pytest.mark.parametrize('nvec', [2, 1])
-def test_table_read_write_uvec1(nvec):
+@pytest.mark.parametrize('sdtype', ['S10', 'U10'])
+@pytest.mark.parametrize('preserve_singleton_dims', [None, False, True])
+def test_table_read_write_string_vec1(nvec, sdtype, preserve_singleton_dims):
     """
-    ensure the data for U string vec length 1 gets round-tripped, even though
-    the shape is not preserved.  Also test 2 for consistency
+    Check the legacy and shape-preserving behavior for string vector columns.
     """
 
-    dtype = [('string', 'U10', (nvec,))]
+    dtype = [('string', sdtype, (nvec,))]
     num = 10
     data = np.zeros(num, dtype=dtype)
     sravel = data['string'].ravel()
     sravel[:] = ['%-10s' % i for i in range(num * nvec)]
     assert data['string'].shape == (num, nvec)
+    expected = data['string'].astype('U')
+    if nvec == 1 and not preserve_singleton_dims:
+        expected = expected[:, 0]
 
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        tempfile.TemporaryDirectory() as tmpdir,
+        warnings.catch_warnings(record=True) as caught,
+    ):
+        warnings.simplefilter('always', FutureWarning)
         fname = os.path.join(tmpdir, 'test.fits')
 
         with FITS(fname, 'rw') as fits:
-            fits.write_table(data)
-
-            d = fits[1].read()
-
-            if nvec == 1:
-                assert d['string'].shape == (num,)
-
-            compare_array(
-                data['string'].ravel(),
-                d['string'].ravel(),
-                "table single field read 'string'",
+            fits.write_table(
+                data, preserve_singleton_dims=preserve_singleton_dims
             )
+
+            d = fits[1].read(preserve_singleton_dims=preserve_singleton_dims)
+            np.testing.assert_array_equal(d['string'], expected)
 
         # see if our convenience functions are working
         write(
             fname,
             data,
             extname="newext",
+            preserve_singleton_dims=preserve_singleton_dims,
         )
-        d = read(fname, ext='newext')
-
-        if nvec == 1:
-            assert d['string'].shape == (num,)
-        compare_array(
-            data['string'].ravel(),
-            d['string'].ravel(),
-            "table data2",
+        d = read(
+            fname,
+            ext='newext',
+            preserve_singleton_dims=preserve_singleton_dims,
         )
+        np.testing.assert_array_equal(d['string'], expected)
 
         # now test read_column
         with FITS(fname) as fits:
-            d = fits[1].read_column('string')
-
-            if nvec == 1:
-                assert d.shape == (num,)
-            compare_array(
-                data['string'].ravel(),
-                d.ravel(),
-                "table single field read 'string'",
+            d = fits[1].read_column(
+                'string', preserve_singleton_dims=preserve_singleton_dims
             )
+            np.testing.assert_array_equal(d, expected)
+
+    future_warnings = [
+        w for w in caught if issubclass(w.category, FutureWarning)
+    ]
+    if nvec == 1 and preserve_singleton_dims is None:
+        assert len(future_warnings) == 2
+        for warning in future_warnings:
+            assert 'preserve_singleton_dims=True' in str(warning.message)
+    else:
+        assert not future_warnings
+
+
+def test_preserve_singleton_dims():
+    """
+    Test writing and reading length-one numerical and string arrays with
+    preserve_singleton_dims, including constructor defaults and overrides.
+    """
+    data = np.array(
+        [
+            (1, [2], 'first', ['color']),
+            (3, [4], 'empty', ['shape']),
+            (5, [6], 'third', ['other']),
+        ],
+        dtype=[
+            ('scalar', 'i4'),
+            ('vector', 'i4', (1,)),
+            ('string', 'U5'),
+            ('keys', 'U5', (1,)),
+        ],
+    )
+    legacy_vec = data['vector'][:, 0]
+    legacy_keys = data['keys']
+    if np.lib.NumpyVersion(np.__version__) < '2.0.0':
+        legacy_keys = legacy_keys[:, 0]
+    with tempfile.TemporaryDirectory() as tmpdir, warnings.catch_warnings():
+        # No FutureWarning is emitted here.
+        warnings.simplefilter('error', FutureWarning)
+        fname = os.path.join(tmpdir, 'test.fits')
+
+        # Setting preserve_singleton_dims=True in the constructor applies to
+        # writing and reading, unless overridden by a given function.
+        with FITS(fname, 'rw', preserve_singleton_dims=True) as fits:
+            fits.write_table(data)
+            hdu = fits[1]
+            restored = hdu.read()
+            np.testing.assert_array_equal(restored, data)
+            np.testing.assert_array_equal(hdu['vector'][:], data['vector'])
+            np.testing.assert_array_equal(next(iter(hdu)), data[0])
+
+            # Explicitly setting False in the read command reverts to the
+            # legacy behavior.
+            np.testing.assert_array_equal(
+                hdu.read_column('vector', preserve_singleton_dims=False),
+                legacy_vec,
+            )
+
+            # Likewise for writing.
+            # This creates ext=2 without the TDIM for columns 2,4.
+            # We'll use this again below.
+            fits.write_table(data, preserve_singleton_dims=False)
+            assert 'TDIM2' not in fits[2].read_header()
+            assert 'TDIM4' not in fits[2].read_header()
+
+            # Creating an empty table from the dtype preserves the shape.
+            fits.create_table_hdu(dtype=data.dtype)
+            hdu = fits[-1]
+            hdu.write(data)
+            restored = hdu.read()
+            np.testing.assert_array_equal(restored, data)
+
+            # Inserting a column also inherits the setting.
+            hdu.insert_column('extra', data['vector'])
+            np.testing.assert_array_equal(
+                hdu.read_column('extra'), data['vector']
+            )
+
+            # ... unless explicitly overridden.
+            hdu.insert_column(
+                'legacy', data['vector'], preserve_singleton_dims=False
+            )
+            np.testing.assert_array_equal(
+                hdu.read_column('legacy'), legacy_vec
+            )
+
+            # A scalar string column still accepts a length-one vector.
+            hdu.write_column('string', data['keys'])
+            np.testing.assert_array_equal(
+                hdu.read_column('string'), data['keys'][:, 0]
+            )
+
+        # The default behavior with no explicit opt-in uses the legacy
+        # behavior and emits a FutureWarning when reading something with
+        # TDIM='(1)'. On NumPy 1.x, a string vector with TDIM='(width,1)'
+        # also emits a warning.
+        with pytest.warns(
+            FutureWarning, match='preserve_singleton_dims=True'
+        ) as caught:
+            restored = read(fname, ext=1)
+        assert len(caught) == (2 if legacy_keys.ndim == 1 else 1)
+        np.testing.assert_array_equal(restored['vector'], legacy_vec)
+        np.testing.assert_array_equal(restored['scalar'], data['scalar'])
+        np.testing.assert_array_equal(restored['keys'], legacy_keys)
+
+        # Reading an unaffected column does not emit the warning.
+        # Note: ext=2 is the one that was written above with
+        # preserve_singleton_dims=False, so it doesn't have TDIM here.
+        np.testing.assert_array_equal(read(fname, ext=2)['vector'], legacy_vec)
+        with FITS(fname) as fits:
+            np.testing.assert_array_equal(
+                fits[1].read_column('scalar'), data['scalar']
+            )
+
+        # Check other individual read/write functions that can overwrite
+        # the preserve setting from the constructor.
+        kw = {'preserve_singleton_dims': True}
+        with FITS(fname, 'rw', preserve_singleton_dims=False) as fits:
+            hdu = fits[1]
+            restored = hdu.read()
+            np.testing.assert_array_equal(restored['vector'], legacy_vec)
+            np.testing.assert_array_equal(restored['keys'], legacy_keys)
+            np.testing.assert_array_equal(
+                hdu.read_columns(['vector'], **kw), data[['vector']]
+            )
+            np.testing.assert_array_equal(hdu.read_slice(0, 3, **kw), data)
+            np.testing.assert_array_equal(
+                hdu['vector'].read(**kw), data['vector']
+            )
+            np.testing.assert_array_equal(
+                hdu.read_rows([0, 2], **kw), data[::2]
+            )
+            np.testing.assert_array_equal(
+                hdu.read_slice(0, 3, step=2, **kw), data[::2]
+            )
+
+            fits.write_table(data)
+            assert 'TDIM2' not in fits[-1].read_header()
+            assert 'TDIM4' not in fits[-1].read_header()
+            fits[-1].insert_column('extra_keys', data['keys'], **kw)
+            np.testing.assert_array_equal(
+                fits[-1].read_column('extra_keys', **kw), data['keys']
+            )
+
+            data_dict = {'vector': data['vector'], 'keys': data['keys']}
+            fits.write(data_dict, **kw)
+            restored = fits[-1].read(**kw)
+            np.testing.assert_array_equal(restored, data[['vector', 'keys']])
 
 
 def test_table_column_index_scalar():

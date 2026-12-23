@@ -90,6 +90,7 @@ def read(
     vstorage='fixed',
     verbose=False,
     trim_strings=False,
+    preserve_singleton_dims=None,
     **keys,
 ):
     """
@@ -144,6 +145,11 @@ def read(
         trim_strings= keyword from constructor.
     verbose: bool, optional
         If True, print more info when doing various FITS operations.
+    preserve_singleton_dims: bool, optional
+        Preserve the dimensions of length-one vector columns when reading.
+        The default is currently False, but will change to True
+        in fitsio 2.0. If omitted, and the behavior change makes a difference,
+        a FutureWarning is emitted.
     """
 
     if keys:
@@ -163,6 +169,7 @@ def read(
         'case_sensitive': case_sensitive,
         'verbose': verbose,
         'trim_strings': trim_strings,
+        'preserve_singleton_dims': preserve_singleton_dims,
     }
 
     read_kwargs = {}
@@ -434,6 +441,7 @@ def write(
     dither_seed=NOT_SET,
     hcomp_scale=NOT_SET,
     hcomp_smooth=NOT_SET,
+    preserve_singleton_dims=None,
     **keys,
 ):
     """
@@ -487,6 +495,10 @@ def write(
         Matching is case-insensitive
     write_bitcols: bool, optional
         Write boolean arrays in the FITS bitcols format, default False
+    preserve_singleton_dims: bool, optional
+        Write TDIM for length-one vector columns. The default is currently
+        False, but will change to True in fitsio 2.0. If omitted, and the
+        behavior change makes a difference, a FutureWarning is emitted.
     names: list, optional
         If data is a list of arrays, you must send `names` as a list
         of names or column numbers.
@@ -523,6 +535,7 @@ def write(
             dither_seed=dither_seed,
             hcomp_scale=hcomp_scale,
             hcomp_smooth=hcomp_smooth,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
 
 
@@ -577,6 +590,16 @@ class FITS(object):
         empty HDUs in the zero extension.
     verbose: bool, optional
         If True, print more info when doing various FITS operations.
+    preserve_singleton_dims: bool, optional
+        Set the default behavior for reading and writing length-one vector
+        columns. If True, length-one vectors are written with the correct
+        TDIM, and such columns are read back as length-one arrays, so the data
+        round-trip correctly. If False, it uses the legacy fitsio write
+        behavior and collapses length-one numerical vectors into scalars when
+        reading (also string vectors when using NumPy 1.x). If omitted both
+        here and in the specific read or write
+        function, and the behavior change makes a difference, a FutureWarning
+        is emitted. The default will change to True in fitsio 2.0.
 
     See the docs at https://github.com/esheldon/fitsio
     """
@@ -595,6 +618,7 @@ class FITS(object):
         ignore_empty=False,
         verbose=False,
         clobber=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         if keys:
@@ -614,6 +638,7 @@ class FITS(object):
         self.case_sensitive = case_sensitive
         self.iter_row_buffer = iter_row_buffer
         self.write_bitcols = write_bitcols
+        self.preserve_singleton_dims = preserve_singleton_dims
         filename = extract_filename(filename)
         self._filename = filename
 
@@ -772,6 +797,7 @@ class FITS(object):
         names=None,
         table_type='binary',
         write_bitcols=False,
+        preserve_singleton_dims=None,
         **keys,
     ):
         """
@@ -815,6 +841,9 @@ class FITS(object):
             Matching is case-insensitive
         write_bitcols: bool, optional
             Write boolean arrays in the FITS bitcols format, default False
+        preserve_singleton_dims: bool, optional
+            Write TDIM for length-one vector columns. If None, use the
+            preserve_singleton_dims setting from the FITS constructor.
         names: list, optional
             If data is a list of arrays, you must send `names` as a list
             of names or column numbers.
@@ -865,6 +894,7 @@ class FITS(object):
                 names=names,
                 table_type=table_type,
                 write_bitcols=write_bitcols,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
     @_doc_string_formatter
@@ -1196,6 +1226,7 @@ class FITS(object):
         extver=None,
         header=None,
         write_bitcols=False,
+        preserve_singleton_dims=None,
     ):
         """
         Create a new table extension and write the data.
@@ -1238,6 +1269,9 @@ class FITS(object):
             Note required keywords such as NAXIS, XTENSION, etc are cleaed out.
         write_bitcols: boolean, optional
             Write boolean arrays in the FITS bitcols format, default False
+        preserve_singleton_dims: bool, optional
+            Write TDIM for length-one vector columns. If None, use the
+            preserve_singleton_dims setting from the FITS constructor.
 
         restrictions
         ------------
@@ -1260,6 +1294,7 @@ class FITS(object):
             extver=extver,
             table_type=table_type,
             write_bitcols=write_bitcols,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
 
         if header is not None:
@@ -1286,6 +1321,7 @@ class FITS(object):
         extver=None,
         table_type='binary',
         write_bitcols=False,
+        preserve_singleton_dims=None,
     ):
         """
         Create a new, empty table extension and reload the hdu list.
@@ -1351,6 +1387,9 @@ class FITS(object):
             selected.  If ext is an integer, the extver is ignored.
         write_bitcols: bool, optional
             Write boolean arrays in the FITS bitcols format, default False
+        preserve_singleton_dims: bool, optional
+            Write TDIM for length-one vector columns. If None, use the
+            preserve_singleton_dims setting from the FITS constructor.
 
         header: FITSHDR, list, dict, optional
             This is only used to determine how many slots to reserve for
@@ -1364,6 +1403,8 @@ class FITS(object):
 
         # record this for the TableHDU object
         write_bitcols = self.write_bitcols or write_bitcols
+        if preserve_singleton_dims is None:
+            preserve_singleton_dims = self.preserve_singleton_dims
 
         # can leave as turn
         table_type_int = _extract_table_type(table_type)
@@ -1371,7 +1412,10 @@ class FITS(object):
         if data is not None:
             if isinstance(data, numpy.ndarray):
                 names, formats, dims = array2tabledef(
-                    data, table_type=table_type, write_bitcols=write_bitcols
+                    data,
+                    table_type=table_type,
+                    write_bitcols=write_bitcols,
+                    preserve_singleton_dims=preserve_singleton_dims,
                 )
             elif isinstance(data, (list, dict)):
                 names, formats, dims = collection2tabledef(
@@ -1379,6 +1423,7 @@ class FITS(object):
                     names=names,
                     table_type=table_type,
                     write_bitcols=write_bitcols,
+                    preserve_singleton_dims=preserve_singleton_dims,
                 )
             else:
                 raise ValueError(
@@ -1390,6 +1435,7 @@ class FITS(object):
                 dtype.descr,
                 write_bitcols=write_bitcols,
                 table_type=table_type,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
         else:
             if names is None or formats is None:
@@ -1515,6 +1561,7 @@ class FITS(object):
                 case_sensitive=self.case_sensitive,
                 iter_row_buffer=self.iter_row_buffer,
                 write_bitcols=self.write_bitcols,
+                preserve_singleton_dims=self.preserve_singleton_dims,
             )
         elif hdu_type == ASCII_TBL:
             hdu = AsciiTableHDU(
@@ -1527,6 +1574,7 @@ class FITS(object):
                 case_sensitive=self.case_sensitive,
                 iter_row_buffer=self.iter_row_buffer,
                 write_bitcols=self.write_bitcols,
+                preserve_singleton_dims=self.preserve_singleton_dims,
             )
         else:
             mess = "extension %s is of unknown type %s this is probably a bug"
@@ -1708,7 +1756,12 @@ def extract_filename(filename):
     return filename
 
 
-def array2tabledef(data, table_type='binary', write_bitcols=False):
+def array2tabledef(
+    data,
+    table_type='binary',
+    write_bitcols=False,
+    preserve_singleton_dims=None,
+):
     """
     Similar to descr2tabledef but if there are object columns a type
     and max length will be extracted and used for the tabledef
@@ -1748,7 +1801,10 @@ def array2tabledef(data, table_type='binary', write_bitcols=False):
             continue
         else:
             name, form, dim = _npy2fits(
-                d, table_type=table_type, write_bitcols=write_bitcols
+                d,
+                table_type=table_type,
+                write_bitcols=write_bitcols,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         if name == '':
@@ -1777,7 +1833,11 @@ def array2tabledef(data, table_type='binary', write_bitcols=False):
 
 
 def collection2tabledef(
-    data, names=None, table_type='binary', write_bitcols=False
+    data,
+    names=None,
+    table_type='binary',
+    write_bitcols=False,
+    preserve_singleton_dims=None,
 ):
     if isinstance(data, dict):
         if names is None:
@@ -1821,11 +1881,14 @@ def collection2tabledef(
             # the same type as the first
             form, dim = npy_obj2fits(this_data)
         else:
-            send_dt = dt
+            send_dt = [name, dt[1]]
             if len(this_data.shape) > 1:
-                send_dt = list(dt) + [this_data.shape[1:]]
+                send_dt.append(this_data.shape[1:])
             _, form, dim = _npy2fits(
-                send_dt, table_type=table_type, write_bitcols=write_bitcols
+                send_dt,
+                table_type=table_type,
+                write_bitcols=write_bitcols,
+                preserve_singleton_dims=preserve_singleton_dims,
             )
 
         formats.append(form)
@@ -1834,7 +1897,12 @@ def collection2tabledef(
     return names, formats, dims
 
 
-def descr2tabledef(descr, table_type='binary', write_bitcols=False):
+def descr2tabledef(
+    descr,
+    table_type='binary',
+    write_bitcols=False,
+    preserve_singleton_dims=None,
+):
     """
     Create a FITS table def from the input numpy descriptor.
 
@@ -1868,7 +1936,10 @@ def descr2tabledef(descr, table_type='binary', write_bitcols=False):
             )
 
         name, form, dim = _npy2fits(
-            d, table_type=table_type, write_bitcols=write_bitcols
+            d,
+            table_type=table_type,
+            write_bitcols=write_bitcols,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
 
         if name == '':

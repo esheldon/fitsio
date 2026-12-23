@@ -1312,6 +1312,30 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                     }
                     Py_XDECREF(dimsObj);
                     dimsObj = NULL;
+
+                    // CFITSIO reports [1] both for scalar columns and
+                    // for length-1 vector columns with TDIMn='(1)'.
+                    // Check for the latter case and if TDIMn is present,
+                    // set tdim_explicit in the returned dict so the
+                    // Python layer can decide how to deal with it.
+                    if (ndims == 1 && dims[0] == 1) {
+                        char keyname[FLEN_KEYWORD];
+                        char card[FLEN_CARD];
+                        int key_status = 0;
+                        snprintf(keyname, sizeof(keyname), "TDIM%d", i + 1);
+                        if (fits_read_card(self->fits, keyname, card,
+                                           &key_status) == 0) {
+                            if (add_true_to_dict(d, "tdim_explicit")) {
+                                names = stringlist_delete(names);
+                                tforms = stringlist_delete(tforms);
+                                Py_XDECREF(d);
+                                Py_XDECREF(dict);
+                                Py_XDECREF(colinfo);
+                                UNLOCK_FITS(self);
+                                return NULL;
+                            }
+                        }
+                    }
                 }
 
                 // using the struct, could cause problems
