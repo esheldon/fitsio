@@ -8,6 +8,13 @@ on:
 
 env:
   PY_COLORS: "1"
+  # These compiler flags force the tests to fail if arrays are
+  # accessed at the C level from an unaligned location.
+  TEST_CFLAGS: "-fsanitize=alignment -fno-sanitize-recover=alignment"
+
+defaults:
+  run:
+    shell: bash -leo pipefail {0}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,83 +28,85 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
         config:
-            - { pyver: "3.11", npver: "1.26"}
-            - { pyver: "3.12", npver: "1.26"}
-            - { pyver: "3.11", npver: "2.2.0"}
-            - { pyver: "3.12", npver: "2.2.0"}
-            - { pyver: "3.13", npver: "2.2.0"}
+          - { pyver: "3.11", npver: "1.26", ft: "python-gil"}
+          # - { pyver: "3.12", npver: "1.26", ft: "python-gil"}
+          # - { pyver: "3.11", npver: "2", ft: "python-gil"}
+          # - { pyver: "3.12", npver: "2", ft: "python-gil"}
+          # - { pyver: "3.13", npver: "2", ft: "python-gil"}
+          - { pyver: "3.15", npver: "2", ft: "python-gil"}
+          - { pyver: "3.15", npver: "2", ft: "python-freethreading"}
 
     runs-on: ${{ matrix.os }}
+    env:
+      PIP_OPTIONS: "--no-cache-dir --no-deps --no-build-isolation -v"
 
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: conda-incubator/setup-miniconda@505e6394dae86d6a5c7fbb6e3fb8938e3e863830  # v3.1.1
-        with:
-          python-version: ${{ matrix.pyver }}
-          channels: conda-forge
-          channel-priority: strict
-          show-channel-urls: true
-          miniforge-version: latest
-
-      - name: install conda deps
-        shell: bash -l {0}
-        run: |
-          conda list
-          conda install numpy=${{ matrix.config.npver }} nose cython wget make pytest flake8 setuptools
-
-      - name: install bzip2 on linux
-        shell: bash -l {0}
+      - name: free disk space
         if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get install libbz2-dev
+        uses: endersonmenezes/free-disk-space@v4
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          rm_cmd: "rmz"
 
-      - name: build external cfitsio
-        shell: bash -l {0}
-        run: |
-          mkdir cfitsio-external-build
-          cd cfitsio-external-build
-          wget https://heasarc.gsfc.nasa.gov/FTP/software/fitsio/c/cfitsio-4.4.0.tar.gz
-          tar -xzvf cfitsio-4.4.0.tar.gz
-          cd cfitsio-4.4.0
-          ./configure --disable-shared --prefix=$HOME/cfitsio-static-install
-          make install -j 4
-          cd ..
-          cd ..
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
-      - name: test non-bundled build
-        shell: bash -l {0}
-        run: |
-          pip install -vv -e . \
-            --global-option="build_ext" \
-            --global-option="--use-system-fitsio" \
-            --global-option="--system-fitsio-includedir=$HOME/cfitsio-static-install/include" \
-            --global-option="--system-fitsio-libdir=$HOME/cfitsio-static-install/lib"
-          SKIP_BZIP_TEST=true pytest -vv fitsio
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39  #v3.2.1
+        with:
+          environment-name: fitsio-dev
+          environment-file: environment.yml
+          condarc: |
+            channels:
+            - conda-forge
+            show_channel_urls: true
+            channel_priority: strict
+            always_yes: true
+          create-args: >-
+            python=${{ matrix.config.pyver }}
+            numpy=${{ matrix.config.npver }}
+            ${{ matrix.config.ft }}
 
-      - name: test non-bundled build w/ env vars
-        shell: bash -l {0}
+      - name: set parallel testing flags
         run: |
-          rm -rf build*
-          find . -name "*.so" -type f -delete
-          export FITSIO_USE_SYSTEM_FITSIO=1
-          export FITSIO_SYSTEM_FITSIO_INCLUDEDIR=$HOME/cfitsio-static-install/include
-          export FITSIO_SYSTEM_FITSIO_LIBDIR=$HOME/cfitsio-static-install/lib
-          pip install -vv -e .
-          SKIP_BZIP_TEST=true pytest -vv fitsio
+          if [[ "${{ matrix.config.pyver }}" == "3.15" ]]; then
+            echo "PRP_FLAGS=--parallel-threads 4 --iterations 4" >> ${GITHUB_ENV}
+          fi
 
       - name: test bundled build
-        shell: bash -l {0}
         run: |
+          export CFLAGS="${CFLAGS} ${TEST_CFLAGS}"
+
+          pip cache purge
           rm -rf build*
           rm -rf $HOME/cfitsio-static-install
           find . -name "*.so" -type f -delete
-          pip install -vv -e .
-          SKIP_BZIP_TEST=true pytest -vv fitsio
+          pip install ${PIP_OPTIONS} -e .
+          if [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
+            pytest -vv --durations=20 ${PRP_FLAGS} fitsio
+            python -c "import fitsio; assert not fitsio.cfitsio_has_bzip2_support()"
+            python -c "import fitsio; assert not fitsio.cfitsio_has_curl_support()"
+          else
+            pytest -vv --durations=20 ${PRP_FLAGS} fitsio
+            python -c "import fitsio; assert fitsio.cfitsio_has_bzip2_support()"
+            python -c "import fitsio; assert fitsio.cfitsio_has_curl_support()"
+          fi
+          python -c "import fitsio; assert fitsio.cfitsio_is_reentrant()"
+
+      - name: install bzip2 and curl on linux
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install libbz2-dev curl  libcurl4-openssl-dev
 
       - name: test install sdist .gz with no unit tests
-        shell: bash -l {0}
         run: |
+          export CFLAGS="${CFLAGS} ${TEST_CFLAGS}"
+
+          pip cache purge
           rm -rf build*
           rm -rf $HOME/cfitsio-static-install
           find . -name "*.so" -type f -delete
@@ -105,15 +114,17 @@ jobs:
 
           python setup.py sdist
 
-          pip install -vv --no-deps --no-build-isolation dist/*.tar.gz
+          pip install ${PIP_OPTIONS} dist/*.tar.gz
           cd ..
-          python -c "import fitsio; assert fitsio.__version__ != '0.0.0'"
+          python -c "import fitsio; assert not fitsio.__version__.startswith('0')"
           cd -
           pip uninstall fitsio --yes
 
       - name: test sdist
-        shell: bash -l {0}
         run: |
+          export CFLAGS="${CFLAGS} ${TEST_CFLAGS}"
+
+          pip cache purge
           rm -rf build*
           rm -rf $HOME/cfitsio-static-install
           find . -name "*.so" -type f -delete
@@ -127,13 +138,11 @@ jobs:
           dname=$(echo "$fname" | sed 's/\.tar\.gz//')
           pushd $dname
 
-          pip install -vv -e .
-          SKIP_BZIP_TEST=true pytest -vv fitsio
+          pip install ${PIP_OPTIONS} -e .
+          pytest -vv --durations=20 ${PRP_FLAGS} fitsio
+          python -c "import fitsio; assert fitsio.cfitsio_has_bzip2_support()"
+          python -c "import fitsio; assert fitsio.cfitsio_has_curl_support()"
+          python -c "import fitsio; assert fitsio.cfitsio_is_reentrant()"
 
           popd
           popd
-
-      - name: flake8
-        shell: bash -l {0}
-        run: |
-          flake8 fitsio

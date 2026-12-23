@@ -5,16 +5,31 @@
 # https://packaging.python.org/guides/distributing-packages-using-setuptools/
 
 from __future__ import print_function
-from setuptools import setup, Extension, find_packages
-from setuptools.command.build_ext import build_ext
+from setuptools import setup, Extension
+from setuptools.command.build_ext import (
+    build_ext,
+    new_compiler,
+    customize_compiler,
+)
 
+import warnings
+import tempfile
+import tarfile
+import shlex
 import sys
 import os
 import subprocess
-from subprocess import Popen, PIPE
+from subprocess import PIPE
 import glob
 import shutil
 
+if "FITSIO_FAIL_ON_BAD_PATCHES" in os.environ:
+    if os.environ["FITSIO_FAIL_ON_BAD_PATCHES"].lower() in ["false", "0"]:
+        FITSIO_FAIL_ON_BAD_PATCHES = False
+    else:
+        FITSIO_FAIL_ON_BAD_PATCHES = True
+else:
+    FITSIO_FAIL_ON_BAD_PATCHES = True
 
 if "--use-system-fitsio" in sys.argv:
     del sys.argv[sys.argv.index("--use-system-fitsio")]
@@ -22,14 +37,13 @@ if "--use-system-fitsio" in sys.argv:
 else:
     USE_SYSTEM_FITSIO = False or "FITSIO_USE_SYSTEM_FITSIO" in os.environ
 
-if (
-    "--system-fitsio-includedir" in sys.argv
-    or any(a.startswith("--system-fitsio-includedir=") for a in sys.argv)
+if "--system-fitsio-includedir" in sys.argv or any(
+    a.startswith("--system-fitsio-includedir=") for a in sys.argv
 ):
     if "--system-fitsio-includedir" in sys.argv:
         ind = sys.argv.index("--system-fitsio-includedir")
-        SYSTEM_FITSIO_INCLUDEDIR = sys.argv[ind+1]
-        del sys.argv[ind+1]
+        SYSTEM_FITSIO_INCLUDEDIR = sys.argv[ind + 1]
+        del sys.argv[ind + 1]
         del sys.argv[ind]
     else:
         for ind in range(len(sys.argv)):
@@ -44,14 +58,13 @@ else:
     )
 
 
-if (
-    "--system-fitsio-libdir" in sys.argv
-    or any(a.startswith("--system-fitsio-libdir=") for a in sys.argv)
+if "--system-fitsio-libdir" in sys.argv or any(
+    a.startswith("--system-fitsio-libdir=") for a in sys.argv
 ):
     if "--system-fitsio-libdir" in sys.argv:
         ind = sys.argv.index("--system-fitsio-libdir")
-        SYSTEM_FITSIO_LIBDIR = sys.argv[ind+1]
-        del sys.argv[ind+1]
+        SYSTEM_FITSIO_LIBDIR = sys.argv[ind + 1]
+        del sys.argv[ind + 1]
         del sys.argv[ind]
     else:
         for ind in range(len(sys.argv)):
@@ -66,35 +79,93 @@ else:
     )
 
 
+if "--system-fitsio-has-curl" in sys.argv:
+    del sys.argv[sys.argv.index("--system-fitsio-has-curl")]
+    SYSTEM_FITSIO_HAS_CURL = True
+else:
+    SYSTEM_FITSIO_HAS_CURL = (
+        False or "FITSIO_SYSTEM_FITSIO_HAS_CURL" in os.environ
+    )
+
+
+if "--system-fitsio-has-bzip2" in sys.argv:
+    del sys.argv[sys.argv.index("--system-fitsio-has-bzip2")]
+    SYSTEM_FITSIO_HAS_BZIP2 = True
+else:
+    SYSTEM_FITSIO_HAS_BZIP2 = (
+        False or "FITSIO_SYSTEM_FITSIO_HAS_BZIP2" in os.environ
+    )
+
+
+def _print_msg(text):
+    print("\n" + "=" * 79 + f"\n{text}\n" + "=" * 79, flush=True)
+
+
+def _copy_update(dir1, dir2):
+    f1 = os.listdir(dir1)
+    for f in f1:
+        path1 = os.path.join(dir1, f)
+        path2 = os.path.join(dir2, f)
+
+        if os.path.isdir(path1):
+            if not os.path.exists(path2):
+                os.makedirs(path2)
+            _copy_update(path1, path2)
+        else:
+            if not os.path.exists(path2):
+                shutil.copy(path1, path2)
+            else:
+                stat1 = os.stat(path1)
+                stat2 = os.stat(path2)
+                if stat1.st_mtime > stat2.st_mtime:
+                    shutil.copy(path1, path2)
+
+
 class build_ext_subclass(build_ext):
-    cfitsio_version = '4.4.1-20240617'
+    cfitsio_version = '4.7.0'
     cfitsio_dir = 'cfitsio-%s' % cfitsio_version
 
     def finalize_options(self):
-
         build_ext.finalize_options(self)
 
-        self.cfitsio_build_dir = os.path.join(
-            self.build_temp, self.cfitsio_dir)
-        self.cfitsio_zlib_dir = os.path.join(
-            self.cfitsio_build_dir, 'zlib')
-        self.cfitsio_patch_dir = os.path.join(
-            self.build_temp, 'patches')
+        self.cfitsio_build_dir = os.path.abspath(
+            os.path.join(self.build_temp, self.cfitsio_dir)
+        )
+        self.cfitsio_patch_dir = os.path.abspath(
+            os.path.join(self.build_temp, 'patches')
+        )
+        self.cfitsio_cmake_build_dir = os.path.join(
+            self.cfitsio_build_dir, "build"
+        )
+        self.cfitsio_cmake_prefix_dir = os.path.join(
+            self.cfitsio_build_dir, "prefix"
+        )
 
         if USE_SYSTEM_FITSIO:
             if SYSTEM_FITSIO_INCLUDEDIR is not None:
-                self.include_dirs.insert(0, SYSTEM_FITSIO_INCLUDEDIR)
+                for pth in SYSTEM_FITSIO_INCLUDEDIR.split(os.pathsep):
+                    _print_msg(f"Adding include directory '{pth}'")
+                    self.include_dirs.insert(0, pth)
             if SYSTEM_FITSIO_LIBDIR is not None:
-                self.library_dirs.insert(0, SYSTEM_FITSIO_LIBDIR)
+                for pth in SYSTEM_FITSIO_LIBDIR.split(os.pathsep):
+                    _print_msg(f"Adding lib directory '{pth}'")
+                    self.library_dirs.insert(0, pth)
         else:
-            # We defer configuration of the bundled cfitsio to build_extensions
-            # because we will know the compiler there.
-            self.include_dirs.insert(0, self.cfitsio_build_dir)
+            if os.name == "nt":
+                self.include_dirs.insert(
+                    0, os.path.join(self.cfitsio_cmake_prefix_dir, "include")
+                )
+                self.library_dirs.insert(
+                    0, os.path.join(self.cfitsio_cmake_prefix_dir, "lib")
+                )
+            else:
+                self.include_dirs.insert(0, self.cfitsio_build_dir)
 
     def run(self):
         # For extensions that require 'numpy' in their include dirs,
         # replace 'numpy' with the actual paths
         import numpy
+
         np_include = numpy.get_include()
 
         for extension in self.extensions:
@@ -107,195 +178,410 @@ class build_ext_subclass(build_ext):
 
     def build_extensions(self):
         if not USE_SYSTEM_FITSIO:
-
             # Use the compiler for building python to build cfitsio
             # for maximized compatibility.
-
-            # turns out we need to set the include dirs here too
-            # directly for the compiler
-            self.compiler.include_dirs.insert(0, self.cfitsio_build_dir)
-
-            CCold = self.compiler.compiler
-            if 'ccache' in CCold:
-                CC = []
-                for val in CCold:
-                    if val == 'ccache':
-                        print("removing ccache from the compiler options")
-                        continue
-
-                    CC.append(val)
+            if os.name != "nt":
+                self.build_cfitsio_unix()
             else:
-                CC = None
-
-            self.configure_cfitsio(
-                CC=CC,
-                ARCHIVE=self.compiler.archiver,
-                RANLIB=self.compiler.ranlib,
-            )
-
-            # If configure detected bzlib.h, we have to link to libbz2
-            with open(os.path.join(self.cfitsio_build_dir, 'Makefile')) as fp:
-                _makefile = fp.read()
-                if '-DHAVE_BZIP2=1' in _makefile:
-                    self.compiler.add_library('bz2')
-                if '-DCFITSIO_HAVE_CURL=1' in _makefile:
-                    self.compiler.add_library('curl')
-
-            self.compile_cfitsio()
-
-            # link against the .a library in cfitsio;
-            # It should have been a 'static' library of relocatable objects
-            # (-fPIC), since we use the python compiler flags
-
-            link_objects = glob.glob(
-                os.path.join(self.cfitsio_build_dir, '*.o'))
-
-            self.compiler.set_link_objects(link_objects)
-
-            # Ultimate hack: append the .a files to the dependency list
-            # so they will be properly rebuild if cfitsio source is updated.
-            for ext in self.extensions:
-                ext.depends += link_objects
+                self.build_cfitsio_win()
+                # on windows we build a full static lib so we have to tell
+                # the compiler to link against it
+                self.compiler.add_library('cfitsio')
         else:
             self.compiler.add_library('cfitsio')
 
             # Check if system cfitsio was compiled with bzip2 and/or curl
-            if self.check_system_cfitsio_objects('bzip2'):
-                self.compiler.add_library('bz2')
-            if self.check_system_cfitsio_objects('curl_'):
-                self.compiler.add_library('curl')
+            if SYSTEM_FITSIO_HAS_BZIP2 or self.check_system_cfitsio_objects(
+                'bzip2'
+            ):
+                _print_msg("linking Python extension to bzip2")
+                if os.name == "nt":
+                    self.compiler.add_library('libbz2')
+                else:
+                    self.compiler.add_library('bz2')
+                self.compiler.define_macro('FITSIO_HAS_BZIP2_SUPPORT')
+            else:
+                _print_msg("bzip2 support is disabled")
 
-            # Make sure the external lib has the fits_use_standard_strings
-            # function. If not, then define a macro to tell the wrapper
-            # to always return False.
-            if not self.check_system_cfitsio_objects(
-                    '_fits_use_standard_strings'):
-                self.compiler.define_macro(
-                    'FITSIO_PYWRAP_ALWAYS_NONSTANDARD_STRINGS')
+            if SYSTEM_FITSIO_HAS_CURL or self.check_system_cfitsio_objects(
+                'curl_'
+            ):
+                _print_msg("linking Python extension to curl")
+                if os.name == "nt":
+                    self.compiler.add_library('libcurl')
+                else:
+                    self.compiler.add_library('curl')
+                self.compiler.define_macro('FITSIO_HAS_CURL_SUPPORT')
+            else:
+                _print_msg("curl support is disabled")
+
+            self.compiler.define_macro('FITSIO_USING_SYSTEM_FITSIO')
 
             self.compiler.add_library('z')
 
-        # fitsio requires libm as well.
-        self.compiler.add_library('m')
+        # fitsio requires libm as well, but do not need to link it
+        # explicitly on windows
+        if os.name != "nt":
+            self.compiler.add_library('m')
 
         # call the original build_extensions
-
         build_ext.build_extensions(self)
 
-    def patch_cfitsio(self):
-        patches = glob.glob('%s/*.patch' % self.cfitsio_patch_dir)
-        for patch in patches:
-            fname = os.path.basename(patch.replace('.patch', ''))
-            try:
-                subprocess.check_call(
-                    'patch -N --dry-run %s/%s %s' % (
-                        self.cfitsio_build_dir, fname, patch),
-                    shell=True)
-            except subprocess.CalledProcessError:
-                pass
+    def build_cfitsio_win(self):
+        self.extract_cfitsio()
+
+        # we patch the source in the build dir to avoid mucking with the repo
+        self.patch_cfitsio()
+
+        os.makedirs(self.cfitsio_cmake_build_dir, exist_ok=True)
+        os.makedirs(self.cfitsio_cmake_prefix_dir, exist_ok=True)
+
+        env = {}
+        env.update(os.environ)
+        # make a new instance to get name without changing current instance
+        tmp_cc = new_compiler()
+        customize_compiler(tmp_cc)
+        tmp_cc.initialize(self.plat_name)
+        env["CC"] = tmp_cc.cc
+        _print_msg("setting windows compiler to " + env["CC"])
+        cmake_cmd = [
+            "cmake",
+        ]
+        if "CMAKE_ARGS" in os.environ:
+            cmake_cmd += shlex.split(os.environ["CMAKE_ARGS"], posix=False)
+        cmake_cmd += [
+            "-G",
+            "NMake Makefiles",
+            f"-DCMAKE_INSTALL_PREFIX={self.cfitsio_cmake_prefix_dir}",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DBUILD_SHARED_LIBS=Off",
+            "..",
+        ]
+        _print_msg("windows cmake command: " + repr(cmake_cmd))
+        subprocess.run(
+            cmake_cmd,
+            check=True,
+            cwd=self.cfitsio_cmake_build_dir,
+            env=env,
+        )
+        subprocess.run(
+            ["nmake"],
+            check=True,
+            cwd=self.cfitsio_cmake_build_dir,
+        )
+        subprocess.run(
+            ["nmake", "install"],
+            check=True,
+            cwd=self.cfitsio_cmake_build_dir,
+        )
+
+        # figure out if we have curl support
+        r = subprocess.run(
+            [
+                "dumpbin",
+                "/symbols",
+                os.path.join(
+                    self.cfitsio_cmake_prefix_dir, "lib", "cfitsio.lib"
+                ),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        found_curl = False
+        for line in (r.stdout + r.stderr).splitlines():
+            if "External" in line.split() and "_curl_" in line:
+                _print_msg("found curl symbol: " + line.strip())
+                found_curl = True
+
+        if found_curl:
+            _print_msg(
+                "found curl in symbols\nlinking Python extension to curl"
+            )
+            self.compiler.add_library('libcurl')
+            self.compiler.define_macro('FITSIO_HAS_CURL_SUPPORT')
+        else:
+            _print_msg(
+                "did not find curl in symbols\ncurl support is disabled"
+            )
+
+    def build_cfitsio_unix(self):
+        CCold = self.compiler.compiler
+        if 'ccache' in CCold:
+            CC = []
+            for val in CCold:
+                if val == 'ccache':
+                    print("removing ccache from the compiler options")
+                    continue
+
+                CC.append(val)
+        else:
+            CC = None
+
+        self.configure_cfitsio_unix(
+            CC=CC,
+            ARCHIVE=self.compiler.archiver,
+            RANLIB=self.compiler.ranlib,
+        )
+
+        # If configure detected bzlib.h, we have to link to libbz2
+        with open(os.path.join(self.cfitsio_build_dir, 'Makefile')) as fp:
+            _makefile = fp.read()
+            _have_bzip2 = False
+            _have_curl = False
+            for line in _makefile.splitlines():
+                for _part in line.split("="):
+                    for _eqpart in _part.split():
+                        if "-lbz2" in _eqpart:
+                            _have_bzip2 = True
+                        if "-lcurl" in _eqpart:
+                            _have_curl = True
+            if _have_bzip2:
+                _print_msg(
+                    "found -lbz2 in Makefile\n"
+                    "linking Python extension to bzip2"
+                )
+                self.compiler.add_library('bz2')
+                self.compiler.define_macro('FITSIO_HAS_BZIP2_SUPPORT')
             else:
-                subprocess.check_call(
-                    'patch %s/%s %s' % (
-                        self.cfitsio_build_dir, fname, patch),
-                    shell=True)
+                _print_msg(
+                    "did not find -lbz2 in Makefile\nbzip2 support is disabled"
+                )
 
-    def configure_cfitsio(self, CC=None, ARCHIVE=None, RANLIB=None):
+            if _have_curl:
+                _print_msg(
+                    "found -lcurl in Makefile\n"
+                    "linking Python extension to curl"
+                )
+                self.compiler.add_library('curl')
+                self.compiler.define_macro('FITSIO_HAS_CURL_SUPPORT')
+            else:
+                _print_msg(
+                    "did not find -lcurl in Makefile\ncurl support is disabled"
+                )
 
-        # prepare source code and run configure
-        def copy_update(dir1, dir2):
-            f1 = os.listdir(dir1)
-            for f in f1:
-                path1 = os.path.join(dir1, f)
-                path2 = os.path.join(dir2, f)
+        self.compile_cfitsio_unix()
 
-                if os.path.isdir(path1):
-                    if not os.path.exists(path2):
-                        os.makedirs(path2)
-                    copy_update(path1, path2)
-                else:
-                    if not os.path.exists(path2):
-                        shutil.copy(path1, path2)
-                    else:
-                        stat1 = os.stat(path1)
-                        stat2 = os.stat(path2)
-                        if (stat1.st_mtime > stat2.st_mtime):
-                            shutil.copy(path1, path2)
+        # link against the .a library in cfitsio;
+        # It should have been a 'static' library of relocatable objects
+        # (-fPIC), since we use the python compiler flags
 
-        if not os.path.exists('build'):
-            os.makedirs('build')
+        link_objects = glob.glob(os.path.join(self.cfitsio_build_dir, '*.o'))
 
-        if not os.path.exists(self.cfitsio_build_dir):
-            os.makedirs(self.cfitsio_build_dir)
+        self.compiler.set_link_objects(link_objects)
+
+        # Ultimate hack: append the .a files to the dependency list
+        # so they will be properly rebuild if cfitsio source is updated.
+        for ext in self.extensions:
+            ext.depends += link_objects
+
+    def patch_cfitsio(self):
+        _print_msg("patching cfitsio")
 
         if not os.path.exists(self.cfitsio_patch_dir):
             os.makedirs(self.cfitsio_patch_dir)
 
-        copy_update(self.cfitsio_dir, self.cfitsio_build_dir)
-        copy_update('zlib', self.cfitsio_build_dir)
-        copy_update('patches', self.cfitsio_patch_dir)
+        _copy_update('patches', self.cfitsio_patch_dir)
 
-        # we patch the source in the buil dir to avoid mucking with the repo
+        try:
+            subprocess.check_call(["patch", "-v"])
+        except subprocess.CalledProcessError as e:
+            warnings.warn(
+                "`patch` command not found! "
+                "Some bugs in cfitsio may not be fixed! "
+                "See the patches we carry at "
+                "https://github.com/esheldon/fitsio/tree/master/patches."
+            )
+            if FITSIO_FAIL_ON_BAD_PATCHES:
+                raise e
+            else:
+                return
+
+        patches = glob.glob(os.path.join(self.cfitsio_patch_dir, '*.patch'))
+        for patch in patches:
+            try:
+                print("trying patch:", patch, flush=True)
+                subprocess.run(
+                    [
+                        "patch",
+                        "-N",
+                        "--dry-run",
+                        "-p1",
+                        "--batch",
+                        "--reject-file=/dev/null",
+                        "--input",
+                        patch,
+                    ],
+                    check=True,
+                    cwd=self.cfitsio_build_dir,
+                )
+            except subprocess.CalledProcessError as e:
+                warnings.warn(
+                    "Failed to apply patch: " + os.path.basename(patch)
+                )
+                if FITSIO_FAIL_ON_BAD_PATCHES:
+                    raise e
+            else:
+                print("applying patch:", patch, flush=True)
+                subprocess.run(
+                    [
+                        "patch",
+                        "-p1",
+                        "--batch",
+                        "--reject-file=/dev/null",
+                        "--input",
+                        patch,
+                    ],
+                    check=True,
+                    cwd=self.cfitsio_build_dir,
+                )
+
+    def extract_cfitsio(self):
+        if not os.path.exists(self.cfitsio_build_dir):
+            os.makedirs(self.cfitsio_build_dir)
+
+        if sys.version_info.major >= 3 and sys.version_info.minor >= 12:
+            tar_kwargs = {"filter": "fully_trusted"}
+        else:
+            tar_kwargs = {}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            if os.path.exists(self.cfitsio_dir) and os.path.isdir(
+                self.cfitsio_dir
+            ):
+                _print_msg(
+                    "using cfitsio source code from "
+                    f"{self.cfitsio_dir} for debugging"
+                )
+                _copy_update(
+                    self.cfitsio_dir,
+                    self.cfitsio_build_dir,
+                )
+            else:
+                with tarfile.open(self.cfitsio_dir + ".tar.gz", "r:gz") as tar:
+                    tar.extractall(path=tmpdir, **tar_kwargs)
+                    _copy_update(
+                        os.path.join(tmpdir, self.cfitsio_dir),
+                        self.cfitsio_build_dir,
+                    )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with tarfile.open("zlib.tar.gz", "r:gz") as tar:
+                tar.extractall(path=tmpdir, **tar_kwargs)
+                _copy_update(
+                    os.path.join(tmpdir, "zlib"), self.cfitsio_build_dir
+                )
+
+    def configure_cfitsio_unix(self, CC=None, ARCHIVE=None, RANLIB=None):
+        self.extract_cfitsio()
+
+        # we patch the source in the build dir to avoid mucking with the repo
         self.patch_cfitsio()
 
         makefile = os.path.join(self.cfitsio_build_dir, 'Makefile')
 
         if os.path.exists(makefile):
             # Makefile already there
-            print("found Makefile so not running configure!", flush=True)
+            _print_msg("found Makefile so not running configure!")
             return
+        else:
+            _print_msg("configuring cfitsio")
 
-        args = ''
+        # the latest cfitsio build system links its example
+        # programs (e.g., `cookbook`) against the shared library.
+        # when we use `-fvisibility=hidden` in the CFLAGS (
+        # needed to hide the cfitsio symbols in the python `.so``),
+        # the linking against the shared library fails.
+        # so we disable shared libraries with (`--disable-shared``)
+        # and add `-fPIC` to the flags to ensure the python `.so`
+        # works properly later
+        args = [
+            '--without-fortran',
+            '--disable-shared',
+            '--enable-reentrant',
+            # we bundle zlib directly so skip check
+            '--without-zlib-check',
+        ]
+        # we use -fPIC and -fvisibility=hidden to ensure we build a linkable
+        # static library with the symbols hidden
+        # the -ffp-contract=off flag ensures we do not use FMA instructions on
+        # ARM systems so that lossy floating point compression is reproducible
+        our_cflags = " ".join(
+            [
+                "-fPIC",
+                "-fvisibility=hidden",
+                "-ffp-contract=off",
+            ]
+        )
 
         if "FITSIO_BZIP2_DIR" in os.environ:
-            args += ' --with-bzip2="%s"' % os.environ["FITSIO_BZIP2_DIR"]
+            if not os.environ["FITSIO_BZIP2_DIR"]:
+                args += ["--with-bzip2"]
+            else:
+                args += ['--with-bzip2="%s"' % os.environ["FITSIO_BZIP2_DIR"]]
         else:
-            args += ' --with-bzip2'
+            # let autoconf detect if we have bzip2
+            args += ['--with-bzip2']
+
+        env = {}
+        env.update(os.environ)
 
         if CC is not None:
-            args += ' CC="%s"' % ' '.join(CC[:1])
-            args += ' CFLAGS="%s -fvisibility=hidden"' % ' '.join(CC[1:])
+            env["CC"] = ' '.join(CC[:1])
+            env["CFLAGS"] = ' '.join(CC[1:]) + our_cflags
         else:
-            args += ' CFLAGS="${CFLAGS} -fvisibility=hidden"'
+            if "CFLAGS" in os.environ:
+                env["CFLAGS"] = os.environ["CFLAGS"] + " " + our_cflags
+            else:
+                env["CFLAGS"] = our_cflags
 
         if ARCHIVE:
-            args += ' ARCHIVE="%s"' % ' '.join(ARCHIVE)
+            env["ARCHIVE"] = ' '.join(ARCHIVE)
         if RANLIB:
-            args += ' RANLIB="%s"' % ' '.join(RANLIB)
+            env["RANLIB"] = ' '.join(RANLIB)
 
-        p = Popen(
-            "sh ./configure --enable-standard-strings " + args,
-            shell=True,
+        res = subprocess.run(
+            ["sh", "./configure"] + args,
             cwd=self.cfitsio_build_dir,
+            env=env,
         )
-        p.wait()
-        if p.returncode != 0:
+        if res.returncode != 0:
+            with open(
+                os.path.join(self.cfitsio_build_dir, "config.log")
+            ) as fp:
+                logfile = fp.read()
             raise ValueError(
-                "could not configure cfitsio %s" % self.cfitsio_version)
+                "could not configure cfitsio %s: config.log:\n\n%s"
+                % (
+                    self.cfitsio_version,
+                    logfile,
+                )
+            )
 
-    def compile_cfitsio(self):
-        p = Popen(
+    def compile_cfitsio_unix(self):
+        _print_msg("building cfitsio")
+        res = subprocess.run(
             "make",
-            shell=True,
             cwd=self.cfitsio_build_dir,
         )
-        p.wait()
-        if p.returncode != 0:
+        if res.returncode != 0:
             raise ValueError(
-                "could not compile cfitsio %s" % self.cfitsio_version)
+                "could not compile cfitsio %s" % self.cfitsio_version
+            )
 
     def check_system_cfitsio_objects(self, obj_name):
         for lib_dir in self.library_dirs:
             if os.path.isfile('%s/libcfitsio.a' % (lib_dir)):
-                p = Popen(
-                    "nm -g %s/libcfitsio.a | grep %s" % (lib_dir, obj_name),
-                    shell=True,
+                res = subprocess.run(
+                    ["nm", "-g", "%s/libcfitsio.a" % lib_dir],
                     stdout=PIPE,
                     stderr=PIPE,
                 )
-                if len(p.stdout.read()) > 0:
-                    return True
-                else:
-                    return False
+                for line in res.stdout.decode("utf-8").splitlines():
+                    if obj_name in line:
+                        return True
+
+                return False
         return False
 
 
@@ -303,34 +589,7 @@ sources = ["fitsio/fitsio_pywrap.c"]
 
 ext = Extension("fitsio._fitsio_wrap", sources, include_dirs=['numpy'])
 
-description = ("A full featured python library to read from and "
-               "write to FITS files.")
-
-with open(os.path.join(os.path.dirname(__file__), "README.md")) as fp:
-    long_description = fp.read()
-
-classifiers = [
-    "Development Status :: 5 - Production/Stable",
-    "License :: OSI Approved :: GNU General Public License (GPL)",
-    "Topic :: Scientific/Engineering :: Astronomy",
-    "Intended Audience :: Science/Research",
-]
-
 setup(
-    name="fitsio",
-    version="1.2.6",
-    description=description,
-    long_description=long_description,
-    long_description_content_type='text/markdown; charset=UTF-8; variant=GFM',
-    license="GPL",
-    classifiers=classifiers,
-    url="https://github.com/esheldon/fitsio",
-    author="Erin Scott Sheldon",
-    author_email="erin.sheldon@gmail.com",
-    setup_requires=['numpy'],
-    install_requires=['numpy'],
-    packages=find_packages(),
-    include_package_data=True,
     ext_modules=[ext],
-    cmdclass={"build_ext": build_ext_subclass}
+    cmdclass={"build_ext": build_ext_subclass},
 )

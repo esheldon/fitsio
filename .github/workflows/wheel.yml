@@ -11,7 +11,7 @@ on:
         type: string
       cibw_skip:
         description: 'Python versions to skip when building wheels.'
-        default: 'cp36* cp37* pp* cp38*'
+        default: 'cp36* cp37* pp* cp38* cp39* cp310*'
         required: false
         type: string
   pull_request: null
@@ -25,23 +25,33 @@ concurrency:
 
 env:
   PYVER: '3.11'
-  CIBW_SKIP_VAL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.cibw_skip || 'cp36* cp37* pp* cp38*' }}
+  CIBW_SKIP_VAL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.cibw_skip || 'cp36* cp37* pp* cp38* cp39* cp310*' }}
 
 jobs:
   linux-manylinux:
     name: linux-manylinux
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: free disk space
+        uses: endersonmenezes/free-disk-space@v4
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          rm_cmd: "rmz"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
+          fetch-depth: 0
+          fetch-tags: true
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '${{ env.PYVER }}'
 
       - name: build wheels
-        uses: pypa/cibuildwheel@v2.23.3
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
         env:
           CIBW_BUILD: "*manylinux*"
           CIBW_ARCHS: auto64
@@ -53,34 +63,47 @@ jobs:
         run: |
           pystr='${{ env.PYVER }}'
           pystr=${pystr//./}
-          python -m pip install pip
-          pip install numpy pytest
-          pip install ./wheelhouse/*cp${pystr}*.whl
-          pytest --pyargs fitsio
+          whl=$(ls ./wheelhouse/*cp${pystr}*.whl)
+          python -m pip install --upgrade pip
+          pip install "${whl}[dev]"
+          pytest --pyargs fitsio --parallel-threads 4 --iterations 4
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: whl-linux
           path: ./wheelhouse/*.whl
 
   linux-musl:
     name: linux-musl
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - name: free disk space
+        uses: endersonmenezes/free-disk-space@v4
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          rm_cmd: "rmz"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '${{ env.PYVER }}'
 
       - name: build wheels
-        uses: pypa/cibuildwheel@v2.23.3
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
         env:
           CIBW_BUILD: "*musllinux*"
           CIBW_ARCHS: auto64
           CIBW_SKIP: ${{ env.CIBW_SKIP_VAL }}
           # I think musl always uses apk, but keep all options available.
           CIBW_BEFORE_ALL: yum install -y bzip2-devel || apt-get install libbz2-dev || apk add --upgrade bzip2-dev
+          CIBW_ENVIRONMENT: 'CFLAGS="-Wno-implicit-function-declaration -Wno-int-conversion"'
 
       - uses: jirutka/setup-alpine@v1
         with:
@@ -91,31 +114,36 @@ jobs:
         run: |
           python --version
           pystr=$(python --version | cut -d' ' -f 2 | cut -d'.' -f 1)$(python --version | cut -d' ' -f 2 | cut -d'.' -f 2)
+          whl=$(ls ./wheelhouse/*cp${pystr}-musl*.whl)
           mkdir test-venv
           python3 -m venv test-venv
           . test-venv/bin/activate
-          pip install numpy pytest
-          pip install ./wheelhouse/*cp${pystr}*musl*.whl
-          pytest --pyargs fitsio
+          python -m pip install --upgrade pip
+          pip install "${whl}[dev]"
+          pytest --pyargs fitsio --parallel-threads 4 --iterations 4
           deactivate
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: whl-musl
           path: ./wheelhouse/*.whl
 
   osx-intel:
     name: osx-intel
-    runs-on: macos-13
+    runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
+          fetch-depth: 0
+          fetch-tags: true
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '${{ env.PYVER }}'
 
       - name: build wheels
-        uses: pypa/cibuildwheel@v2.23.3
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
         env:
           CIBW_BUILD: "*macosx*"
           CIBW_ARCHS: auto64
@@ -128,12 +156,12 @@ jobs:
         run: |
           pystr='${{ env.PYVER }}'
           pystr=${pystr//./}
-          python -m pip install pip
-          pip install numpy pytest
-          pip install ./wheelhouse/*cp${pystr}*.whl
-          pytest --pyargs fitsio
+          whl=$(ls ./wheelhouse/*cp${pystr}*.whl)
+          python -m pip install --upgrade pip
+          pip install "${whl}[dev]"
+          pytest --pyargs fitsio --parallel-threads 4 --iterations 4
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: whl-macos
           path: ./wheelhouse/*.whl
@@ -142,14 +170,18 @@ jobs:
     name: osx-arm
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
+          fetch-depth: 0
+          fetch-tags: true
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '${{ env.PYVER }}'
 
       - name: build wheels
-        uses: pypa/cibuildwheel@v2.23.3
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
         env:
           CIBW_BUILD: "*macosx*"
           CIBW_ARCHS: arm64
@@ -162,33 +194,93 @@ jobs:
         run: |
           pystr='${{ env.PYVER }}'
           pystr=${pystr//./}
-          python -m pip install pip
-          pip install numpy pytest
-          pip install ./wheelhouse/*cp${pystr}*.whl
-          pytest --pyargs fitsio
+          whl=$(ls ./wheelhouse/*cp${pystr}*.whl)
+          python -m pip install --upgrade pip
+          pip install "${whl}[dev]"
+          pytest --pyargs fitsio --parallel-threads 4 --iterations 4
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: whl-arm
           path: ./wheelhouse/*.whl
 
+  win-amd64:
+    name: win-amd64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '${{ env.PYVER }}'
+
+      - name: make nmake available
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: build wheels
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e  # v4.3.5
+        env:
+          CIBW_BUILD: "*win_amd64*"
+          CIBW_ARCHS: auto64
+          CIBW_SKIP: ${{ env.CIBW_SKIP_VAL }}
+
+      - name: test wheel for python ${{ env.PYVER }}
+        shell: cmd
+        run: |
+          set pystr=${{ env.PYVER }}
+          set pystr=%pystr:.=%
+          echo python version string is %pystr%
+          if errorlevel 1 exit 1
+
+          python -m pip install --upgrade pip
+          if errorlevel 1 exit 1
+
+          for %%f in (.\wheelhouse\*cp%pystr%*.whl) do pip install %%f[dev]
+          if errorlevel 1 exit 1
+
+          pytest --pyargs fitsio
+          if errorlevel 1 exit 1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whl-win-amd64
+          path: ./wheelhouse/*.whl
+
   sdist:
     name: sdist
-    needs: [linux-manylinux, linux-musl, osx-intel, osx-arm]
+    needs: [linux-manylinux, linux-musl, osx-intel, osx-arm, win-amd64]
     # Just need to build sdist on a single machine
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: free disk space
+        uses: endersonmenezes/free-disk-space@v4
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          rm_cmd: "rmz"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '${{ env.PYVER }}'
 
       - name: Install dependencies
         run: |
           python -m pip install -U pip
-          pip install -U numpy setuptools
+          pip install -U build
 
       - name: download wheels
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           path: ./wheels
           pattern: whl-*
@@ -196,7 +288,7 @@ jobs:
 
       - name: build sdist
         run: |
-          python setup.py sdist
+          python -m build --sdist .
           ls -l dist
           tar tvfz dist/*.tar.gz
 
@@ -209,8 +301,8 @@ jobs:
           ls -l dist
 
       - name: publish to pypi
-        uses: pypa/gh-action-pypi-publish@release/v1
-        if: github.event_name == 'release' || github.event.action == 'workflow_dispatch'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         with:
           verbose: true
           skip-existing: true
