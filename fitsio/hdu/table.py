@@ -494,7 +494,13 @@ class TableHDU(HDUBase):
         self._cached_info = None  # invalidate info cache
 
     def insert_column(
-        self, name, data, colnum=None, write_bitcols=None, **keys
+        self,
+        name,
+        data,
+        colnum=None,
+        write_bitcols=None,
+        preserve_singleton_dims=None,
+        **keys,
     ):
         """
         Insert a new column.
@@ -512,6 +518,10 @@ class TableHDU(HDUBase):
             If set, write logical as bit cols. This can over-ride the
             internal class setting. Default of None respects the inner
             class setting.
+        preserve_singleton_dims: bool, optional
+            Write TDIM for length-one vector columns. The default is currently
+            False, but will change to True in fitsio 2.0. If omitted, and the
+            behavior change makes a difference, a FutureWarning is emitted.
 
         Notes
         -----
@@ -559,6 +569,7 @@ class TableHDU(HDUBase):
             this_descr,
             table_type=self._table_type_str,
             write_bitcols=write_bitcols,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
         if dims is not None:
             dims = [dims]
@@ -2747,13 +2758,13 @@ def _tdim2shape(tdim, name, is_string=False):
     if tdim is None:
         raise ValueError("field '%s' has malformed TDIM" % name)
 
-    if len(tdim) > 1 or tdim[0] > 1:
+    if len(tdim) > 1 or (not is_string and tdim[0] > 1):
         if is_string:
             shape = list(reversed(tdim[1:]))
         else:
             shape = list(reversed(tdim))
 
-        # Older NumPy versions interpret a scalar shape of 1 as no array dimension.
+        # Older NumPy treats a scalar shape of 1 as no array dimension.
         if len(shape) == 1 and shape[0] != 1:
             shape = shape[0]
         else:
@@ -2896,22 +2907,47 @@ _table_npy2fits_form_ascii = {
 }
 
 
-def _npy2fits(d, table_type='binary', write_bitcols=False):
+def _npy2fits(
+    d, table_type='binary', write_bitcols=False, preserve_singleton_dims=None
+):
     """
     d is the full element from the descr
     """
     npy_dtype = d[1][1:]
     if npy_dtype[0] == 'S' or npy_dtype[0] == 'U':
-        name, form, dim = _npy_string2fits(d, table_type=table_type)
+        name, form, dim = _npy_string2fits(
+            d,
+            table_type=table_type,
+            preserve_singleton_dims=preserve_singleton_dims,
+        )
     else:
         name, form, dim = _npy_num2fits(
-            d, table_type=table_type, write_bitcols=write_bitcols
+            d,
+            table_type=table_type,
+            write_bitcols=write_bitcols,
+            preserve_singleton_dims=preserve_singleton_dims,
         )
 
+    if (
+        len(d) > 2
+        and d[2] in ((1,), 1)
+        and dim is None
+        and preserve_singleton_dims is None
+    ):
+        warnings.warn(
+            f"Length-one vector column '{name}' is being written as a "
+            "scalar. In fitsio 2.0, its dimension will be preserved. "
+            "Set preserve_singleton_dims=True to opt in now, or False "
+            "to retain the current behavior with no warning.",
+            FutureWarning,
+            stacklevel=3,
+        )
     return name, form, dim
 
 
-def _npy_num2fits(d, table_type='binary', write_bitcols=False):
+def _npy_num2fits(
+    d, table_type='binary', write_bitcols=False, preserve_singleton_dims=None
+):
     """
     d is the full element from the descr
 
@@ -2974,11 +3010,13 @@ def _npy_num2fits(d, table_type='binary', write_bitcols=False):
             # this is a vector (1d array) column
             count = d[2]
             form = '%d%s' % (count, form)
+        if d[2] in ((1,), 1) and preserve_singleton_dims:
+            dim = '(1)'
 
     return name, form, dim
 
 
-def _npy_string2fits(d, table_type='binary'):
+def _npy_string2fits(d, table_type='binary', preserve_singleton_dims=None):
     """
     d is the full element from the descr
 
@@ -3020,6 +3058,8 @@ def _npy_string2fits(d, table_type='binary'):
             raise ValueError(
                 "Ascii table columns must be scalar, got %s" % str(d)
             )
+        if d[2] in ((1,), 1) and not preserve_singleton_dims:
+            return name, string_size_str + 'A', None
         if isinstance(d[2], tuple):
             # this is an array column.  the form
             # should be total elements followed by A
