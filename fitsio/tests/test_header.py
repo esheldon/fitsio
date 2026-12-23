@@ -15,6 +15,35 @@ from ..util import cfitsio_version
 CFITSIO_VERSION = cfitsio_version(asfloat=True)
 
 
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        (["'COMPRESSED_IMAGE'", "'ccd00'"], "ccd00"),
+        (["1", "2", "3"], 3),
+        (["0.5", "0.75", "1.25"], 1.25),
+    ],
+)
+def test_repeated_header_card_value_and_comment(tmp_path, values, expected):
+    # The last card wins in FITSHDR. Its value and comment must come
+    # from that card, not from another card with the same keyword.
+    cards = [
+        "SIMPLE  =                    T",
+        "BITPIX  =                    8",
+        "NAXIS   =                    0",
+    ]
+    cards += [
+        f"REPEAT  = {value:>20} / record {i}"
+        for i, value in enumerate(values)
+    ]
+    cards.append("END")
+    path = tmp_path / "repeat.fits"
+    block = "".join(card.ljust(80) for card in cards).ljust(2880)
+    path.write_bytes(block.encode("ascii"))
+    hdr = read_header(path)
+    assert hdr["REPEAT"] == expected
+    assert hdr.get_comment("REPEAT") == f"record {len(values) - 1}"
+
+
 def test_free_form_string():
     with tempfile.TemporaryDirectory() as tmpdir:
         fname = os.path.join(tmpdir, 'test.fits')
