@@ -4,6 +4,7 @@
 
 Changes
 
+- Changed FITS header card reads to prefer only the last value. (#538)
 - Updated the bundled cfitsio to version 4.7.0.
 
 ## 1.4.3
