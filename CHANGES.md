@@ -6,6 +6,13 @@ Changes
 
 - Updated the bundled cfitsio to version 4.7.0.
 
+Bug Fixes
+
+- Fix bug for numpy 2 that did not support writing length-1 vector
+  columns for strings.  A side effect of this is that for
+  numpy 2 we can round-trip the shape for these columns, unlike
+  for numbers.
+
 ## 1.4.3
 
 New Features

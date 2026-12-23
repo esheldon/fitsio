@@ -22,6 +22,11 @@ DTYPES = ['u1', 'i1', 'u2', 'i2', '<u4', 'i4', 'i8', '>f4', 'f8']
 if CFITSIO_VERSION > 4:
     DTYPES += ["u8"]
 
+if np.lib.NumpyVersion(np.__version__) >= "2.0.0":
+    IS_NP2 = True
+else:
+    IS_NP2 = False
+
 
 def test_table_read_write():
     adata = make_data()
@@ -162,14 +167,24 @@ def test_table_read_write_uvec1(nvec):
 
             d = fits[1].read()
 
-            if nvec == 1:
-                assert d['string'].shape == (num,)
+            if IS_NP2:
+                # We can only get the right shape back for numpy 2
+                compare_array(
+                    data['string'],
+                    d['string'],
+                    "table single field read 'string'",
+                )
+            else:
+                # for numpy 1.X we can't get the right shape for
+                # length 1 vector, need to flatted for comparision
+                if nvec == 1:
+                    assert d['string'].shape == (num,)
 
-            compare_array(
-                data['string'].ravel(),
-                d['string'].ravel(),
-                "table single field read 'string'",
-            )
+                compare_array(
+                    data['string'].ravel(),
+                    d['string'].ravel(),
+                    "table single field read 'string'",
+                )
 
         # see if our convenience functions are working
         write(
@@ -179,25 +194,39 @@ def test_table_read_write_uvec1(nvec):
         )
         d = read(fname, ext='newext')
 
-        if nvec == 1:
-            assert d['string'].shape == (num,)
-        compare_array(
-            data['string'].ravel(),
-            d['string'].ravel(),
-            "table data2",
-        )
+        if IS_NP2:
+            compare_array(
+                data['string'],
+                d['string'],
+                "table single field read 'string'",
+            )
+        else:
+            if nvec == 1:
+                assert d['string'].shape == (num,)
+            compare_array(
+                data['string'].ravel(),
+                d['string'].ravel(),
+              "table data2",
+            )
 
         # now test read_column
         with FITS(fname) as fits:
             d = fits[1].read_column('string')
 
-            if nvec == 1:
-                assert d.shape == (num,)
-            compare_array(
-                data['string'].ravel(),
-                d.ravel(),
-                "table single field read 'string'",
-            )
+            if IS_NP2:
+                compare_array(
+                    data['string'],
+                    d,
+                    "table single field read 'string'",
+                )
+            else:
+                if nvec == 1:
+                    assert d.shape == (num,)
+                compare_array(
+                    data['string'].ravel(),
+                    d.ravel(),
+                    "table single field read 'string'",
+                )
 
 
 def test_table_column_index_scalar():
