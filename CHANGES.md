@@ -12,7 +12,6 @@ Bug Fixes
   columns for strings.  A side effect of this is that for
   numpy 2 we can round-trip the shape for these columns, unlike
   for numbers.
-- Fix bug parsing header cards with free-form strings
 
 ## 1.4.3
 
