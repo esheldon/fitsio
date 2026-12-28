@@ -1142,7 +1142,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
             struct stringlist *names = NULL;
             struct stringlist *tforms = NULL;
             struct stringlist *tdims = NULL;
-            int nfound = 0;
+            char card[FLEN_CARD];
             names = stringlist_new();
             tforms = stringlist_new();
             tdims = stringlist_new();
@@ -1200,10 +1200,23 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
 
             // Read all TDIMn values in one header scan. Missing keys leave
             // empty strings, which fits_decode_tdimll maps to the repeat count.
+            // '#' matches a numeric suffix. Wildcard searches resume after
+            // each match and stop at the end of the header without wrapping.
             tstatus = 0;
-            fits_read_keys_str(self->fits, "TDIM", 1, ncols, tdims->data,
-                               &nfound, &tstatus);
-            if (tstatus && tstatus != VALUE_UNDEFINED) {
+            fits_movabs_key(self->fits, 1, &tstatus);
+            while (!fits_read_card(self->fits, "TDIM#", card, &tstatus)) {
+                int colnum = atoi(card + 4);
+                if (colnum >= 1 && colnum <= ncols) {
+                    char value[FLEN_VALUE];
+                    fits_parse_value(card, value, NULL, &tstatus);
+                    // Remove the FITS string quotes
+                    ffc2s(value, tdims->data[colnum - 1], &tstatus);
+                    if (tstatus == VALUE_UNDEFINED) {
+                        tstatus = 0;
+                    }
+                }
+            }
+            if (tstatus != KEY_NO_EXIST) {
                 names = stringlist_delete(names);
                 tforms = stringlist_delete(tforms);
                 tdims = stringlist_delete(tdims);
