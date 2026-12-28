@@ -1612,15 +1612,18 @@ class TableHDU(HDUBase):
                 name,
                 is_string=is_string,
             )
-            # NumPy 1 used to collapse length-one string vectors too.
-            legacy_string = (
-                is_string
-                and shape == (1,)
-                and np.lib.NumpyVersion(np.__version__) < '2.0.0'
-            )
-            if legacy_string or (
-                not is_string and info.get('tdim_explicit', False)
-            ):
+            if is_string:
+                singleton = shape == (1,)
+            else:
+                singleton = info.get('tdim_explicit', False)
+            if singleton:
+                # Only the legacy default depends on the NumPy version.
+                if (
+                    preserve_singleton_dims is None
+                    and is_string
+                    and np.lib.NumpyVersion(np.__version__) >= '2.0.0'
+                ):
+                    preserve_singleton_dims = True
                 if preserve_singleton_dims:
                     shape = (1,)
                 else:
@@ -1632,7 +1635,7 @@ class TableHDU(HDUBase):
                             f"TDIM='{dim}' is being read as a scalar. In "
                             "fitsio 2.0, its dimension will be preserved. "
                             "Set preserve_singleton_dims=True to opt in "
-                            "now, or False to retain the current behavior "
+                            "now, or False to collapse length-one vectors "
                             "with no warning.",
                             FutureWarning,
                             stacklevel=3,

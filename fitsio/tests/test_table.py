@@ -285,11 +285,14 @@ def test_preserve_singleton_dims():
             print('repr(hdu[names]): ')
             print(repr(hdu[data.dtype.names]))
 
-            # Explicitly setting False in the read command reverts to the
-            # legacy behavior.
+            # Explicit False collapses both numerical and string vectors.
             np.testing.assert_array_equal(
                 hdu.read_column('vector', preserve_singleton_dims=False),
                 legacy_vec,
+            )
+            np.testing.assert_array_equal(
+                hdu.read_column('keys', preserve_singleton_dims=False),
+                data['keys'][:, 0],
             )
 
             # Likewise for writing.
@@ -361,7 +364,7 @@ def test_preserve_singleton_dims():
             hdu = fits[1]
             restored = hdu.read()
             np.testing.assert_array_equal(restored['vector'], legacy_vec)
-            np.testing.assert_array_equal(restored['keys'], legacy_keys)
+            np.testing.assert_array_equal(restored['keys'], data['keys'][:, 0])
             np.testing.assert_array_equal(
                 hdu.read_columns(['vector'], **kw), data[['vector']]
             )

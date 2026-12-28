@@ -147,9 +147,10 @@ def read(
         If True, print more info when doing various FITS operations.
     preserve_singleton_dims: bool, optional
         Preserve the dimensions of length-one vector columns when reading.
-        The default is currently False, but will change to True
-        in fitsio 2.0. If omitted, and the behavior change makes a difference,
-        a FutureWarning is emitted.
+        If False, collapse them to scalars. The default is None, which
+        follows the legacy behavior described in the fitsio.FITS constructor
+        and emits a FutureWarning where this is different from True.
+        The default will change to True in fitsio 2.0.
     """
 
     if keys:
@@ -594,12 +595,13 @@ class FITS(object):
         Set the default behavior for reading and writing length-one vector
         columns. If True, length-one vectors are written with the correct
         TDIM, and such columns are read back as length-one arrays, so the data
-        round-trip correctly. If False, it uses the legacy fitsio write
-        behavior and collapses length-one numerical vectors into scalars when
-        reading (also string vectors when using NumPy 1.x). If omitted both
-        here and in the specific read or write
-        function, and the behavior change makes a difference, a FutureWarning
-        is emitted. The default will change to True in fitsio 2.0.
+        round-trip correctly. If False, length-one vectors are written and
+        read as scalars. If omitted both here and in the specific read or
+        write function, it uses the legacy fitsio write behavior and collapses
+        length-one numerical vectors into scalars when reading (also string
+        vectors when using NumPy 1.x). The default will change to True in
+        fitsio 2.0. When the parameter is ommitted and this behavior change
+        makes a difference, a FutureWarning is emitted.
 
     See the docs at https://github.com/esheldon/fitsio
     """
