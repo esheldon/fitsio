@@ -1141,11 +1141,15 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
             tcolumn *col = NULL;
             struct stringlist *names = NULL;
             struct stringlist *tforms = NULL;
+            struct stringlist *tdims = NULL;
+            int nfound = 0;
             names = stringlist_new();
             tforms = stringlist_new();
-            if ((names == NULL) || (tforms == NULL)) {
+            tdims = stringlist_new();
+            if ((names == NULL) || (tforms == NULL) || (tdims == NULL)) {
                 names = stringlist_delete(names);
                 tforms = stringlist_delete(tforms);
+                tdims = stringlist_delete(tdims);
                 Py_XDECREF(dict);
                 Py_XDECREF(colinfo);
                 PyErr_SetString(PyExc_MemoryError,
@@ -1158,6 +1162,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (stringlist_push_size(names, 70) != 0) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
                     PyErr_SetString(PyExc_MemoryError,
@@ -1168,6 +1173,18 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (stringlist_push_size(tforms, 70) != 0) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
+                    Py_XDECREF(dict);
+                    Py_XDECREF(colinfo);
+                    PyErr_SetString(PyExc_MemoryError,
+                                    "Could not allocate memory for HDU info!");
+                    UNLOCK_FITS(self);
+                    return NULL;
+                }
+                if (stringlist_push_size(tdims, FLEN_VALUE) != 0) {
+                    names = stringlist_delete(names);
+                    tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
                     PyErr_SetString(PyExc_MemoryError,
@@ -1181,6 +1198,22 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
             fits_read_btblhdrll(self->fits, ncols, NULL, NULL, names->data,
                                 tforms->data, NULL, NULL, NULL, &tstatus);
 
+            // Read all TDIMn values in one header scan. Missing keys leave
+            // empty strings, which fits_decode_tdimll maps to the repeat count.
+            tstatus = 0;
+            fits_read_keys_str(self->fits, "TDIM", 1, ncols, tdims->data,
+                               &nfound, &tstatus);
+            if (tstatus && tstatus != VALUE_UNDEFINED) {
+                names = stringlist_delete(names);
+                tforms = stringlist_delete(tforms);
+                tdims = stringlist_delete(tdims);
+                Py_XDECREF(dict);
+                Py_XDECREF(colinfo);
+                set_ioerr_string_from_status(tstatus, self);
+                UNLOCK_FITS(self);
+                return NULL;
+            }
+
             for (i = 0; i < ncols; i++) {
                 d = PyDict_New();
                 int type = 0;
@@ -1190,6 +1223,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (d == NULL) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1201,6 +1235,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_string_to_dict(d, "name", names->data[i])) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1211,6 +1246,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_string_to_dict(d, "tform", tforms->data[i])) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1224,6 +1260,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_long_to_dict(d, "type", (long)type)) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1233,6 +1270,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_long_long_to_dict(d, "repeat", (long long)repeat)) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1242,6 +1280,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_long_long_to_dict(d, "width", (long long)width)) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1255,6 +1294,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_long_to_dict(d, "eqtype", (long)type)) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1263,11 +1303,12 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 }
 
                 tstatus = 0;
-                if (fits_read_tdimll(self->fits, i + 1, maxdim, &ndims, dims,
-                                     &tstatus)) {
+                if (fits_decode_tdimll(self->fits, tdims->data[i], i + 1,
+                                       maxdim, &ndims, dims, &tstatus)) {
                     if (add_none_to_dict(d, "tdim")) {
                         names = stringlist_delete(names);
                         tforms = stringlist_delete(tforms);
+                        tdims = stringlist_delete(tdims);
                         Py_XDECREF(d);
                         Py_XDECREF(dict);
                         Py_XDECREF(colinfo);
@@ -1280,6 +1321,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                     if (dimsObj == NULL) {
                         names = stringlist_delete(names);
                         tforms = stringlist_delete(tforms);
+                        tdims = stringlist_delete(tdims);
                         Py_XDECREF(d);
                         Py_XDECREF(dict);
                         Py_XDECREF(colinfo);
@@ -1291,6 +1333,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                                                      (long long)dims[j])) {
                             names = stringlist_delete(names);
                             tforms = stringlist_delete(tforms);
+                            tdims = stringlist_delete(tdims);
                             Py_XDECREF(dimsObj);
                             Py_XDECREF(d);
                             Py_XDECREF(dict);
@@ -1303,6 +1346,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                     if (PyDict_SetItemString(d, "tdim", dimsObj)) {
                         names = stringlist_delete(names);
                         tforms = stringlist_delete(tforms);
+                        tdims = stringlist_delete(tdims);
                         Py_XDECREF(dimsObj);
                         Py_XDECREF(d);
                         Py_XDECREF(dict);
@@ -1318,22 +1362,16 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                     // Check for the latter case and if TDIMn is present,
                     // set tdim_explicit in the returned dict so the
                     // Python layer can decide how to deal with it.
-                    if (ndims == 1 && dims[0] == 1) {
-                        char keyname[FLEN_KEYWORD];
-                        char card[FLEN_CARD];
-                        int key_status = 0;
-                        snprintf(keyname, sizeof(keyname), "TDIM%d", i + 1);
-                        if (fits_read_card(self->fits, keyname, card,
-                                           &key_status) == 0) {
-                            if (add_true_to_dict(d, "tdim_explicit")) {
-                                names = stringlist_delete(names);
-                                tforms = stringlist_delete(tforms);
-                                Py_XDECREF(d);
-                                Py_XDECREF(dict);
-                                Py_XDECREF(colinfo);
-                                UNLOCK_FITS(self);
-                                return NULL;
-                            }
+                    if (ndims == 1 && dims[0] == 1 && tdims->data[i][0]) {
+                        if (add_true_to_dict(d, "tdim_explicit")) {
+                            names = stringlist_delete(names);
+                            tforms = stringlist_delete(tforms);
+                            tdims = stringlist_delete(tdims);
+                            Py_XDECREF(d);
+                            Py_XDECREF(dict);
+                            Py_XDECREF(colinfo);
+                            UNLOCK_FITS(self);
+                            return NULL;
                         }
                     }
                 }
@@ -1345,6 +1383,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_double_to_dict(d, "tscale", col->tscale)) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1354,6 +1393,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (add_double_to_dict(d, "tzero", col->tzero)) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1364,6 +1404,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
                 if (PyList_Append(colinfo, d)) {
                     names = stringlist_delete(names);
                     tforms = stringlist_delete(tforms);
+                    tdims = stringlist_delete(tdims);
                     Py_XDECREF(d);
                     Py_XDECREF(dict);
                     Py_XDECREF(colinfo);
@@ -1375,6 +1416,7 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
             }
             names = stringlist_delete(names);
             tforms = stringlist_delete(tforms);
+            tdims = stringlist_delete(tdims);
 
             if (PyDict_SetItemString(dict, "colinfo", colinfo)) {
                 Py_XDECREF(dict);
