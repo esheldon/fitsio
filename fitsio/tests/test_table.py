@@ -279,6 +279,12 @@ def test_preserve_singleton_dims():
             np.testing.assert_array_equal(hdu['vector'][:], data['vector'])
             np.testing.assert_array_equal(next(iter(hdu)), data[0])
 
+            # Check the repr:
+            print('repr(hdu): ')
+            print(repr(hdu))
+            print('repr(hdu[names]): ')
+            print(repr(hdu[data.dtype.names]))
+
             # Explicitly setting False in the read command reverts to the
             # legacy behavior.
             np.testing.assert_array_equal(
