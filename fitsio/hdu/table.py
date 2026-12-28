@@ -430,12 +430,13 @@ class TableHDU(HDUBase):
             col_tdim, col_name, is_string=(npy_type[0] == 'S')
         )
 
-        if col_shape is None and this_shape in ((), (1,)):
-            # Scalar columns also accept a one-element array per row.
-            this_shape = None
-
         if col_shape is not None and not isinstance(col_shape, tuple):
             col_shape = (col_shape,)
+
+        # A scalar per row and a one-element array per row hold the same
+        # data, so either is accepted for either kind of column.
+        if col_shape in (None, (1,)) and this_shape in ((), (1,)):
+            this_shape = col_shape
 
         # this mismatch is OK
         if npy_type == 'i1' and this_npy_type == 'b1':

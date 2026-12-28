@@ -320,6 +320,12 @@ def test_preserve_singleton_dims():
                 hdu.read_column('string'), data['keys'][:, 0]
             )
 
+            # A length-one string vector column also accepts scalar strings.
+            hdu.write_column('keys', data['string'])
+            np.testing.assert_array_equal(
+                hdu.read_column('keys'), data['string'][:, None]
+            )
+
         # The default behavior with no explicit opt-in uses the legacy
         # behavior and emits a FutureWarning when reading something with
         # TDIM='(1)'. On NumPy 1.x, a string vector with TDIM='(width,1)'
