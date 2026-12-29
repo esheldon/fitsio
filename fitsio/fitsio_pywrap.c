@@ -5931,6 +5931,9 @@ static PyObject *PyFITSObject_read_header(struct PyFITSObject *self,
             } else {
                 is_comment_or_history = 0;
 
+                // Named reads start at the next card and wrap around.
+                // Start at this record so repeated keys keep their own values.
+                fits_movabs_key(self->fits, i + 1, &status);
                 if (fits_read_key_longstr(self->fits, keyname, &longstr,
                                           comment, &status)) {
                     Py_XDECREF(list);
@@ -6137,6 +6140,7 @@ static PyObject *PyFITSObject_read_header(struct PyFITSObject *self,
                            (strchr(longstr, 'E') != NULL) ||
                            (strchr(longstr, 'e') != NULL)) {
                     // we found a floating point value
+                    fits_movabs_key(self->fits, i + 1, &status);
                     fits_read_key(self->fits, TDOUBLE, keyname, &dval, comment,
                                   &status);
                     if (add_double_to_dict(dict, "value", dval)) {
@@ -6149,6 +6153,7 @@ static PyObject *PyFITSObject_read_header(struct PyFITSObject *self,
                 } else {
 
                     // we might have found an integer
+                    fits_movabs_key(self->fits, i + 1, &status);
                     if (fits_read_key(self->fits, TLONGLONG, keyname, &lval,
                                       comment, &status)) {
 

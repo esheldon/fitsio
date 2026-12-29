@@ -4,6 +4,9 @@
 
 Changes
 
+- Read FITS header keywords from the current card to avoid rescanning the
+  header. For repeated keywords, the last retained card now reports its own
+  value and comment. (#538)
 - Updated the bundled cfitsio to version 4.7.0.
 
 ## 1.4.3
