@@ -1205,6 +1205,10 @@ static PyObject *PyFITSObject_get_hdu_info(struct PyFITSObject *self,
             tstatus = 0;
             fits_movabs_key(self->fits, 1, &tstatus);
             while (!fits_read_card(self->fits, "TDIM#", card, &tstatus)) {
+                // Reject malformed cards that would cause an erorr later.
+                if (card[8] != '=' || card[9] != ' ' || card[4] == '0') {
+                    continue;
+                }
                 int colnum = atoi(card + 4);
                 if (colnum >= 1 && colnum <= ncols) {
                     char value[FLEN_VALUE];

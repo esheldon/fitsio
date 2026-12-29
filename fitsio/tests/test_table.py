@@ -242,6 +242,23 @@ def test_table_read_write_string_vec1(nvec, sdtype, preserve_singleton_dims):
         assert not future_warnings
 
 
+def test_ignore_invalid_tdim(tmp_path):
+    """Check that invalid cards cannot override valid TDIM keywords."""
+    # Target a different column with each card so they cannot mask each other.
+    fname = str(tmp_path / 'test.fits')
+    dtype = [('x', 'i4', (1,)), ('y', 'i4', (1,)), ('z', 'i4', (1,))]
+    data = np.zeros(2, dtype=dtype)
+    with FITS(fname, 'rw', preserve_singleton_dims=True) as fits:
+        fits.write_table(data)
+        fits[1]._FITS.write_record(2, "TDIM1   note without value indicator")
+        fits[1]._FITS.write_record(2, "TDIM2   ='(6)'")
+        fits[1]._FITS.write_record(2, "TDIM03  = '(6)'")
+
+    # Reopening the file should preserve all three singleton vectors.
+    restored = read(fname, ext=1, preserve_singleton_dims=True)
+    np.testing.assert_array_equal(restored, data)
+
+
 def test_preserve_singleton_dims():
     """
     Test writing and reading length-one numerical and string arrays with
