@@ -1678,6 +1678,13 @@ def test_table_column_repr(tmp_path):
         for view in (hdu, hdu[names]):
             lines = repr(view).splitlines()[-len(names) :]
             assert [line.split() for line in lines] == expected
+        # Subsets use table order and the original TDIM keyword numbers.
+        subset = hdu[['tags', 'vector', 'keys']]
+        assert [line.split() for line in repr(subset).splitlines()[-3:]] == [
+            expected[1],
+            expected[3],
+            expected[6],
+        ]
         for name, fields in zip(names, expected):
             assert repr(hdu[name]).splitlines()[-1].split() == fields
 
