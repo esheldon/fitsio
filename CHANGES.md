@@ -4,6 +4,8 @@
 
 Changes
 
+- Show consistent column types and dimensions in table and column subset
+  reprs, including explicit length-one vectors and string arrays. (#543)
 - Read FITS header keywords from the current card to avoid rescanning the
   header. For repeated keywords, the last retained card now reports its own
   value and comment. (#538)

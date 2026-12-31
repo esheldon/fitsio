@@ -2268,6 +2268,10 @@ class TableHDU(HDUBase):
         text.append('%srows: %d' % (spacing, self._info['nrows']))
         text.append('%scolumn info:' % spacing)
 
+        text.extend(self._get_column_repr(range(len(self._info['colinfo']))))
+        return '\n'.join(text)
+
+    def _get_column_repr(self, colnums):
         cspacing = ' ' * 4
         nspace = 4
         nname = 15
@@ -2282,7 +2286,8 @@ class TableHDU(HDUBase):
             + "s  %s"
         )
 
-        for colnum, c in enumerate(self._info['colinfo']):
+        for colnum in colnums:
+            c = self._info['colinfo'][colnum]
             if len(c['name']) > nname:
                 f = pformat
             else:
@@ -2299,17 +2304,13 @@ class TableHDU(HDUBase):
                 else:
                     dimstr = 'varray[%s]' % _extract_vararray_max(tform)
             else:
-                if dt[0] == 'S':
-                    is_string = True
+                is_string = dt[0] == 'S'
+                if not is_string and c.get('tdim_explicit', False):
+                    dimstr = 'array[1]'
                 else:
-                    is_string = False
-                dimstr = _get_col_dimstr(c['tdim'], is_string=is_string)
+                    dimstr = _get_col_dimstr(c['tdim'], is_string=is_string)
 
-            s = f % (c['name'], dt, dimstr)
-            text.append(s)
-
-        text = '\n'.join(text)
-        return text
+            yield f % (c['name'], dt, dimstr)
 
 
 class AsciiTableHDU(TableHDU):
@@ -2813,11 +2814,8 @@ class TableColumnSubset(object):
         Representation for TableColumnSubset
         """
         spacing = ' ' * 2
-        cspacing = ' ' * 4
-
         hdu = self.fitshdu
-        info = self.fitshdu._info
-        colinfo = info['colinfo']
+        info = hdu._info
 
         text = []
         text.append("%sfile: %s" % (spacing, hdu._filename))
@@ -2826,46 +2824,8 @@ class TableColumnSubset(object):
         text.append('%srows: %d' % (spacing, info['nrows']))
         text.append("%scolumn subset:" % spacing)
 
-        cspacing = ' ' * 4
-        nspace = 4
-        nname = 15
-        ntype = 6
-        format = cspacing + "%-" + str(nname) + "s %" + str(ntype) + "s  %s"
-        pformat = (
-            cspacing
-            + "%-"
-            + str(nname)
-            + "s\n %"
-            + str(nspace + nname + ntype)
-            + "s  %s"
-        )
-
-        for colnum in self.colnums:
-            cinfo = colinfo[colnum]
-
-            if len(cinfo['name']) > nname:
-                f = pformat
-            else:
-                f = format
-
-            dt, isvar, istbit = hdu._get_tbl_numpy_dtype(
-                colnum, include_endianness=False
-            )
-            if isvar:
-                tform = cinfo['tform']
-                if dt[0] == 'S':
-                    dt = 'S0'
-                    dimstr = 'vstring[%d]' % _extract_vararray_max(tform)
-                else:
-                    dimstr = 'varray[%s]' % _extract_vararray_max(tform)
-            else:
-                dimstr = _get_col_dimstr(cinfo['tdim'])
-
-            s = f % (cinfo['name'], dt, dimstr)
-            text.append(s)
-
-        s = "\n".join(text)
-        return s
+        text.extend(hdu._get_column_repr(self.colnums))
+        return '\n'.join(text)
 
 
 def _tdim2shape(tdim, name, is_string=False):

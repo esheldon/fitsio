@@ -1865,3 +1865,40 @@ def test_table_read_write_ulonglong_ascii_raises(typ):
                     table_type='ascii',
                 )
             assert f"unsupported type '{typ}' for ascii tables" in str(e.value)
+
+
+def test_table_column_repr(tmp_path):
+    names = ['scalar', 'vector', 'string', 'keys', 'values', 'matrix', 'tags']
+    with FITS(str(tmp_path / 'repr.fits'), 'rw') as fits:
+        fits.create_table_hdu(
+            names=names,
+            formats=['J', '1J', '5A', '5A', '3E', '6D', '30A'],
+            dims=[None, '(1)', None, '(5,1)', None, '(3,2)', '(5,3,2)'],
+        )
+        hdu = fits[1]
+        expected = [
+            ['scalar', 'i4'],
+            ['vector', 'i4', 'array[1]'],
+            ['string', 'S5'],
+            ['keys', 'S5', 'array[1]'],
+            ['values', 'f4', 'array[3]'],
+            ['matrix', 'f8', 'array[3,2]'],
+            ['tags', 'S5', 'array[3,2]'],
+        ]
+        for view in (hdu, hdu[names]):
+            lines = repr(view).splitlines()[-len(names) :]
+            assert [line.split() for line in lines] == expected
+        # Subsets use table order and the original TDIM keyword numbers.
+        subset = hdu[['tags', 'vector', 'keys']]
+        assert [line.split() for line in repr(subset).splitlines()[-3:]] == [
+            expected[1],
+            expected[3],
+            expected[6],
+        ]
+        for name, fields in zip(names, expected):
+            assert repr(hdu[name]).splitlines()[-1].split() == fields
+
+    # Closing the file must not turn a length-one vector into a scalar.
+    lines = repr(hdu).splitlines()[-len(names) :]
+    assert [line.split() for line in lines] == expected
+    assert repr(subset).splitlines()[-3].split() == expected[1]
