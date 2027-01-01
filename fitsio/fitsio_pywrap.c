@@ -4415,6 +4415,24 @@ delete_rows_cleanup:
     Py_RETURN_NONE;
 }
 
+// cfitsio puts a null character behind every string it reads, and the array has
+// no room for it.  So read into the buffer, which needs a size of itemsize + 1,
+// and copy from there.
+static int read_ascii_string(fitsfile *fits, int colnum, LONGLONG rownum,
+                             char *buffer, void *item, npy_intp itemsize,
+                             int *status) {
+    char *nulstr = " ";
+
+    memset(buffer, 0, itemsize + 1);
+    if (fits_read_col_str(fits, colnum, rownum, 1, 1, nulstr, &buffer, NULL,
+                          status) > 0) {
+        return 1;
+    }
+    memcpy(item, buffer, itemsize);
+
+    return 0;
+}
+
 /*
  * read a single, entire column from an ascii table into the input array.  This
  * version uses the standard read column instead of our by-bytes version.
@@ -4435,9 +4453,7 @@ static int read_ascii_column_all(fitsfile *fits, int colnum,
     LONGLONG firstrow = 1;
     int *anynul = NULL;
     void *nulval = 0;
-    char *nulstr = " ";
     void *data = NULL;
-    char *cdata = NULL;
 
     npy_dtype = PyArray_TYPE(array);
     fits_dtype = npy_to_fits_table_type(npy_dtype, 0);
@@ -4446,16 +4462,24 @@ static int read_ascii_column_all(fitsfile *fits, int colnum,
 
     if (fits_dtype == TSTRING) {
         npy_intp i = 0;
-        LONGLONG rownum = 0;
+        npy_intp itemsize = PyArray_ITEMSIZE(array);
+        char *buffer = malloc(itemsize + 1);
+
+        if (buffer == NULL) {
+            *status = MEMORY_ALLOCATION;
+            return 1;
+        }
 
         for (i = 0; i < nelem; i++) {
-            cdata = PyArray_GETPTR1(array, i);
-            rownum = (LONGLONG)(1 + i);
-            if (fits_read_col_str(fits, colnum, rownum, firstelem, 1, nulstr,
-                                  &cdata, anynul, status) > 0) {
+            if (read_ascii_string(fits, colnum, (LONGLONG)(1 + i), buffer,
+                                  PyArray_GETPTR1(array, i), itemsize,
+                                  status)) {
+                free(buffer);
                 return 1;
             }
         }
+
+        free(buffer);
 
         /*
 
@@ -4512,9 +4536,9 @@ static int read_ascii_column_byrow(fitsfile *fits, int colnum,
 
     int *anynul = NULL;
     void *nulval = 0;
-    char *nulstr = " ";
     void *data = NULL;
-    char *cdata = NULL;
+    char *buffer = NULL;
+    npy_intp itemsize = PyArray_ITEMSIZE(array);
 
     int dorows = 0;
 
@@ -4536,6 +4560,14 @@ static int read_ascii_column_byrow(fitsfile *fits, int colnum,
         }
     }
 
+    if (fits_dtype == TSTRING) {
+        buffer = malloc(itemsize + 1);
+        if (buffer == NULL) {
+            *status = MEMORY_ALLOCATION;
+            return 1;
+        }
+    }
+
     for (i = 0; i < nrows; i++) {
         if (dorows) {
             si = *(npy_int64 *)PyArray_GETPTR1(sortind, i);
@@ -4547,9 +4579,9 @@ static int read_ascii_column_byrow(fitsfile *fits, int colnum,
         // assuming 1-D
         data = PyArray_GETPTR1(array, si);
         if (fits_dtype == TSTRING) {
-            cdata = (char *)data;
-            if (fits_read_col_str(fits, colnum, rownum, firstelem, 1, nulstr,
-                                  &cdata, anynul, status) > 0) {
+            if (read_ascii_string(fits, colnum, rownum, buffer, data, itemsize,
+                                  status)) {
+                free(buffer);
                 return 1;
             }
         } else {
@@ -4559,6 +4591,8 @@ static int read_ascii_column_byrow(fitsfile *fits, int colnum,
             }
         }
     }
+
+    free(buffer);
 
     return 0;
 }
