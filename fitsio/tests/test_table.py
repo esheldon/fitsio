@@ -931,6 +931,30 @@ def test_ascii_table_write_read():
                         )
 
 
+@pytest.mark.parametrize('rows', [None, [1, 3, 5], [5, 3, 1], [4, 0, 5, 2]])
+def test_ascii_table_full_width_strings(rows):
+    """
+    Test reading ascii table strings that fill the whole width of their column
+    """
+
+    data = np.zeros(8, dtype=[('name', 'S6'), ('code', 'S1')])
+    data['name'] = ['STAR%02d' % i for i in range(8)]
+    data['code'] = list('ABCDEFGH')
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        fname = os.path.join(tmpdir, 'test.fits')
+
+        with FITS(fname, 'rw') as fits:
+            fits.write_table(data, table_type='ascii')
+
+            expected = data if rows is None else data[rows]
+            rec = fits[1].read(rows=rows)
+            for f in data.dtype.names:
+                d = fits[1].read_column(f, rows=rows)
+                compare_array(expected[f], d, "table column '%s'" % f)
+                compare_array(expected[f], rec[f], "table field '%s'" % f)
+
+
 def test_table_insert_column():
     """
     Insert a new column

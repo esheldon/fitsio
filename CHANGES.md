@@ -11,6 +11,12 @@ Changes
   value and comment. (#538)
 - Updated the bundled cfitsio to version 4.7.0.
 
+Bug Fixes
+
+- Fixed wrong text and a write past the end of the array when reading strings
+  that fill the whole column width from ASCII tables. Text came back with a
+  null in place of its first character when rows were not in ascending order.
+
 ## 1.4.3
 
 New Features
